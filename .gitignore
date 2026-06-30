@@ -32,3 +32,6 @@ htmlcov/
 
 # Marimo
 __marimo__/
+
+# Slide Maker autosave snapshots (runtime artifacts)
+*.autosave.json

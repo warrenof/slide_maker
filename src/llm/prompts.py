@@ -1,6 +1,6 @@
 from __future__ import annotations
 from src.models import Slide
-from src.diagrams.wireframe import STYLE_DIRECTIVE
+from src.diagrams.wireframe import STYLE_DIRECTIVE, ratio_directive
 
 
 def _system_base(context: str, target: str, content_mode: str, format_mode: str) -> str:
@@ -88,8 +88,29 @@ def review_messages(
         '  "overall_feedback": string (2-4 sentences),\n'
         '  "audience_fit_score": integer 1-10,\n'
         '  "per_slide": array of objects with keys "index" (0-based), "issue", "suggestion", '
-        '"priority" ("high"|"medium"|"low").\n\n'
+        '"priority" ("high"|"medium"|"low"), and "split" (boolean — true only when the slide is '
+        "overloaded and should be divided into two slides).\n\n"
         f"Deck:\n---\n{deck_text}\n---"
+    )
+    return [{"role": "system", "content": system}, {"role": "user", "content": user}]
+
+
+def split_slide_messages(
+    slide: Slide,
+    context: str,
+    target: str,
+    content_mode: str,
+    format_mode: str,
+) -> list[dict]:
+    """Divide one overloaded slide into two coherent slides (no invented facts)."""
+    system = _system_base(context, target, content_mode, format_mode)
+    user = (
+        f'Split the following slide into exactly TWO coherent, well-balanced slides for this '
+        f"audience. Keep all the original information — redistribute it, do not invent new facts. "
+        'Give each a clear title.\n\n'
+        'Return a JSON object with key "slides": an array of exactly 2 objects, each with '
+        '"title" and "content".\n\n'
+        f"Slide title: {slide.title}\nSlide content:\n---\n{slide.content}\n---"
     )
     return [{"role": "system", "content": system}, {"role": "user", "content": user}]
 
@@ -103,6 +124,7 @@ def options_messages(
     content_mode: str,
     format_mode: str,
     steer: str = "",
+    ratio: str = "16:9",
 ) -> list[dict]:
     system = _system_base(context, target, content_mode, format_mode)
     steer_line = (
@@ -112,7 +134,7 @@ def options_messages(
     user = (
         f'For the slide titled "{slide.title}", propose exactly 3 distinct visualisation approaches.\n\n'
         "Each must have a different type from: graph, chart, diagram, cartoon, layout, combo.\n\n"
-        f"{STYLE_DIRECTIVE}\n\n"
+        f"{STYLE_DIRECTIVE}{ratio_directive(ratio)}\n\n"
         "For each option return an object with these keys:\n"
         '  "type": one of graph|chart|diagram|cartoon|layout|combo,\n'
         '  "label": short name (3-5 words),\n'
@@ -126,6 +148,42 @@ def options_messages(
         '  "image_prompt": for cartoon type only — a detailed image prompt for a greyscale, '
         'unstyled layout/wireframe mockup (leave as "" for all other types).\n\n'
         'Return a JSON object with key "options": array of exactly 3 objects.'
+        f"{steer_line}\n"
+        f"Slide content:\n---\n{slide.content}\n---"
+    )
+    return [{"role": "system", "content": system}, {"role": "user", "content": user}]
+
+
+def option_messages_single(
+    slide: Slide,
+    context: str,
+    target: str,
+    content_mode: str,
+    format_mode: str,
+    option_type: str,
+    steer: str = "",
+    ratio: str = "16:9",
+) -> list[dict]:
+    """Generate ONE visualisation option of a specific type (for per-option regen)."""
+    system = _system_base(context, target, content_mode, format_mode)
+    steer_line = (
+        f"\n\nAdditional direction from the user (follow it): {steer.strip()}\n"
+        if steer and steer.strip() else ""
+    )
+    user = (
+        f'For the slide titled "{slide.title}", propose exactly ONE visualisation of '
+        f'type "{option_type}".\n\n'
+        f"{STYLE_DIRECTIVE}{ratio_directive(ratio)}\n\n"
+        "Return an object with keys:\n"
+        f'  "type": "{option_type}",\n'
+        '  "label": short name (3-5 words),\n'
+        '  "description": 2-3 sentence explanation of the approach,\n'
+        '  "spec": the visualisation code — Mermaid string for graph/diagram, a nested '
+        "Vega-lite JSON object for chart, a self-contained greyscale HTML+CSS snippet for "
+        'layout/combo, or "" for cartoon,\n'
+        '  "image_prompt": for cartoon only — a detailed greyscale wireframe image prompt '
+        '(else "").\n\n'
+        'Return a JSON object with key "options": an array containing exactly that one object.'
         f"{steer_line}\n"
         f"Slide content:\n---\n{slide.content}\n---"
     )

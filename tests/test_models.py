@@ -36,11 +36,24 @@ def test_brief_roundtrip_preserves_selection_and_image():
     assert back.selected_option == brief.options[0]
 
 
+def test_brief_roundtrip_preserves_per_slide_models():
+    brief = SlideBrief(
+        slide=Slide(0, "T", "B"),
+        options=[],
+        options_model="anthropic/claude-opus-4-8",
+        image_model="google/gemini-2.5-flash-image",
+    )
+    back = brief_from_dict(brief_to_dict(brief))
+    assert back.options_model == "anthropic/claude-opus-4-8"
+    assert back.image_model == "google/gemini-2.5-flash-image"
+
+
 def test_brief_from_dict_tolerates_missing_keys():
     back = brief_from_dict({"slide": {"title": "only title"}})
     assert back.slide.title == "only title"
     assert back.options == []
     assert back.selected_index is None
+    assert back.options_model == "" and back.image_model == ""
 
 
 def test_format_option_label_roundtrip_match():

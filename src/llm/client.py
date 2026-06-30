@@ -49,13 +49,40 @@ def _api_key() -> str:
     return key
 
 
-def _headers() -> dict:
+def _base_headers() -> dict:
+    # Headers that don't require the API key (the /models endpoint is public).
     return {
-        "Authorization": f"Bearer {_api_key()}",
         "Content-Type": "application/json",
         "HTTP-Referer": "https://github.com/slide-maker",
         "X-Title": "Slide Maker",
     }
+
+
+def _headers() -> dict:
+    return {**_base_headers(), "Authorization": f"Bearer {_api_key()}"}
+
+
+_models_cache: list | None = None
+
+
+def list_models() -> list:
+    """Fetch the full OpenRouter model catalogue (cached for the session).
+
+    Returns the raw `data` array of model objects. The endpoint is public, so we
+    send only the base headers. Any failure returns an empty list — callers fall
+    back to the curated lists in src/llm/models.py.
+    """
+    global _models_cache
+    if _models_cache is not None:
+        return _models_cache
+    try:
+        resp = httpx.get(f"{BASE_URL}/models", headers=_base_headers(), timeout=30.0)
+        resp.raise_for_status()
+        data = resp.json().get("data") or []
+        _models_cache = data if isinstance(data, list) else []
+    except Exception:
+        _models_cache = []
+    return _models_cache
 
 
 def _with_retry(fn, retries: int = 2):
