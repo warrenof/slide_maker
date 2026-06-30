@@ -4,17 +4,19 @@ Upload a slide deck or outline and get AI-generated diagram options per slide �
 
 ## What it does
 
+**Phase 0 — Setup** — Set a project name, deck context, audience, content/format modes, and slide ratio (16:9 or 4:3). Settings only take effect when you press **Apply settings**, so editing a field never triggers an accidental regeneration. Model dropdowns list the **live OpenRouter catalogue** (searchable) — pick any model. **Clear all / New deck** resets everything to start fresh.
+
 **Phase 1 — Upload & Parse** — Accepts `.pptx`, `.html`, `.md`, or `.txt`. Splits content into editable per-slide forms; add, delete, and reorder slides before confirming. Click **Load walkthrough deck** to demo the full pipeline instantly without preparing a file.
 
 **Phase 1.5 — Content Rewrite** — When the content mode is *amend* or *rewrite*, the AI rewrites each slide's text for the chosen audience and format, shown original-vs-rewritten with per-slide accept/reject. *Keep* skips this step (no extra API call).
 
-**Phase 2 — Flow Review** — A smart model reviews the full deck as both critic and audience member, flagging narrative gaps and density issues. Accept/dismiss per suggestion.
+**Phase 2 — Flow Review** — A smart model reviews the full deck as both critic and audience member, flagging narrative gaps and density issues. Accept/dismiss per suggestion. When it suggests a slide is overloaded, a **Split into two** toggle has the AI divide that slide into two — both flow into Phase 3.
 
-**Phase 3 — Enrich** — Three diagram options per slide generated in parallel: graph, chart, diagram, cartoon, layout, or combo. Options include live previews (Mermaid / Vega-lite / HTML), editable specs, and AI image generation for cartoon slides. Not happy with a slide? **Regenerate** its options with an optional steering hint (e.g. "use a timeline").
+**Phase 3 — Enrich** — Diagram options are generated **per slide, on demand**: open a slide and press **Generate options** for three approaches (graph, chart, diagram, cartoon, layout, or combo) with live previews (Mermaid / Vega-lite / HTML), editable specs, and AI image generation for cartoons. Override the **model per slide**, **regenerate** a whole slide with a steering hint, or change one option's **type** (e.g. Diagram → Cartoon) and regenerate just that option. Outputs use a deliberate greyscale wireframe style (Arial/Georgia, no colour) so you compare layout and information architecture, not branding.
 
-**Phase 4 — Export** — Downloads a structured Markdown brief with selected approach and spec per slide, ready to hand to a designer or AI.
+**Phase 4 — Export** — Downloads a self-contained Markdown **build spec**: only the chosen visual per slide, with all assets and data needed to build it — Mermaid code, chart spec **plus a data table**, layout HTML, and embedded images. No rejected options, so a downstream slide-making model isn't confused by alternatives.
 
-**Save / Load** — Save the whole session (slides, selections, refined text, generated images) to a `.json` file and restore it later. A running **token + cost tally** is shown as you work.
+**Save / Load & Autosave** — Save the whole session (slides, selections, refined text, generated images, per-slide models) to a `.json` file and restore it later. Work also **autosaves to disk on every change**, with **Restore last autosave** to recover after a crash. A running **token + cost tally** is shown as you work.
 
 ## Quick start
 
@@ -58,16 +60,18 @@ Copy `.env.example` to `.env` and set:
 
 ```
 OPENROUTER_API_KEY=sk-or-...
+# optional — where autosave snapshots are written (default: slide_project.autosave.json)
+# SLIDEMAKER_AUTOSAVE=/path/to/my-project.autosave.json
 ```
 
-Model defaults are set in `src/llm/models.py` and can be overridden per-session in the app's **Advanced** accordion (Phase 0).
+The defaults below (in `src/llm/models.py`) just pre-select the dropdowns — every model picker lists the **live OpenRouter catalogue**, so you can choose any model per stage, and override the options/image model **per slide** in Phase 3.
 
 | Phase | Default model |
 |---|---|
 | Phase 1 — Text split | `openai/gpt-4o-mini` |
 | Phase 2 — Review | `anthropic/claude-sonnet-4-6` |
 | Phase 3 — Options | `anthropic/claude-sonnet-4-6` |
-| Cartoon images | `openai/dall-e-3` |
+| Cartoon images | `google/gemini-2.5-flash-image` |
 
 ## Supported input formats
 
@@ -80,12 +84,14 @@ Model defaults are set in `src/llm/models.py` and can be overridden per-session 
 
 ## Diagram types
 
+All four renderers apply a shared greyscale **wireframe** theme (Arial headings / Georgia body, no colour) and frame previews to the chosen slide ratio.
+
 | Type | Renderer |
 |---|---|
-| graph / diagram | Mermaid.js (CDN, with collapsible source fallback) |
-| chart | Vega-lite via Altair |
-| cartoon | OpenRouter image API (DALL-E 3 or Flux) |
-| layout / combo | Sanitised inline HTML |
+| graph / diagram | Marimo's built-in `mo.mermaid()` (greyscale init) + collapsible source view |
+| chart | Vega-lite via Altair (greyscale config, sized to slide ratio) |
+| cartoon | OpenRouter image API via `/chat/completions` (image-capable chat model, e.g. `google/gemini-2.5-flash-image`); forced greyscale + downscaled JPEG |
+| layout / combo | Sanitised inline HTML wrapped in the wireframe CSS frame |
 
 ## Walkthrough
 
@@ -94,18 +100,19 @@ Model defaults are set in `src/llm/models.py` and can be overridden per-session 
 ## Project structure
 
 ```
-app.py              # Marimo reactive app — all four phases
+app.py              # Marimo reactive app — all phases
 WALKTHROUGH.md      # Built-in training deck (loads via "Load walkthrough deck")
 src/
-  models.py         # Slide, DiagramOption, SlideBrief dataclasses
+  models.py         # Slide, DiagramOption, SlideBrief dataclasses + JSON (de)serialization
   llm/
-    client.py       # chat(), chat_json(), generate_image() via OpenRouter
+    client.py       # chat(), chat_json(), generate_image(), list_models() via OpenRouter
     prompts.py      # Prompt templates (pure functions)
-    models.py       # Default model IDs and UI dropdown lists
+    models.py       # Default model IDs, curated fallback lists, split_catalogue()
   parsers/          # pptx / html / markdown / text parsers
-  diagrams/         # mermaid / chart / cartoon / renderer
+  diagrams/         # mermaid / chart / cartoon / renderer + wireframe (shared greyscale theme)
   export/
-    markdown.py     # compile_brief() → Markdown string
+    markdown.py     # compile_brief() → self-contained Markdown build spec
+    autosave.py     # incremental disk autosave (atomic write / restore)
 Dockerfile
 docker-compose.yml
 ```
