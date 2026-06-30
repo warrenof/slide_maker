@@ -36,3 +36,29 @@ def test_themed_vega_does_not_mutate_input():
     spec = {"mark": "bar"}
     wf.themed_vega(spec)
     assert "config" not in spec
+
+
+def test_chart_size_matches_ratio():
+    assert wf.chart_size("16:9", width=640) == (640, 360)
+    assert wf.chart_size("4:3", width=640) == (640, 480)
+    assert wf.chart_size("bogus") == wf.chart_size("16:9")  # unknown → default
+
+
+def test_themed_vega_sizes_single_view():
+    out = wf.themed_vega({"mark": "bar"}, "4:3")
+    assert (out["width"], out["height"]) == (640, 480)
+
+
+def test_themed_vega_skips_size_for_multiview():
+    out = wf.themed_vega({"layer": [{"mark": "bar"}]}, "16:9")
+    assert "width" not in out and "height" not in out
+
+
+def test_wrap_html_frames_to_ratio():
+    out = wf.wrap_html("<div>x</div>", "4:3")
+    assert "aspect-ratio:4/3" in out
+
+
+def test_ratio_directive_mentions_landscape():
+    d = wf.ratio_directive("16:9")
+    assert "16:9" in d and "LANDSCAPE" in d.upper()

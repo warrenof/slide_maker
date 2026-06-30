@@ -44,3 +44,20 @@ def test_write_creates_missing_directory(tmp_path):
     path = str(tmp_path / "nested" / "dir" / "proj.json")
     autosave.write_snapshot(path, {"ok": True})
     assert autosave.read_snapshot(path) == {"ok": True}
+
+
+def test_slugify():
+    assert autosave.slugify("My Deck!") == "my-deck"
+    assert autosave.slugify("  A__B  ") == "a-b"
+    assert autosave.slugify("") == ""
+
+
+def test_path_for_uses_slug(monkeypatch):
+    monkeypatch.delenv(autosave.ENV_VAR, raising=False)
+    assert autosave.path_for("My Deck") == "my-deck.autosave.json"
+    assert autosave.path_for("") == autosave.DEFAULT_FILENAME
+
+
+def test_path_for_env_override_wins(monkeypatch):
+    monkeypatch.setenv(autosave.ENV_VAR, "/tmp/forced.json")
+    assert autosave.path_for("My Deck") == "/tmp/forced.json"

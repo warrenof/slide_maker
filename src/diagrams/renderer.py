@@ -10,10 +10,11 @@ def _sanitise_html(html: str) -> str:
     return re.sub(r"<script[^>]*>.*?</script>", "", html, flags=re.DOTALL | re.IGNORECASE)
 
 
-def preview(option: DiagramOption, image_data: str = "") -> mo.Html | object:
+def preview(option: DiagramOption, image_data: str = "", ratio: str = "16:9") -> mo.Html | object:
     """
     Dispatch to the correct renderer based on diagram type.
-    Returns a Marimo-renderable object.
+    `ratio` is the slide aspect ratio ("16:9" | "4:3") so previews are framed to
+    fit a slide. Returns a Marimo-renderable object.
     """
     t = option.type.lower()
 
@@ -24,7 +25,7 @@ def preview(option: DiagramOption, image_data: str = "") -> mo.Html | object:
 
     if t == "chart":
         if option.spec:
-            return chart.render(option.spec)
+            return chart.render(option.spec, ratio)
         return mo.Html("<em>No chart spec available yet.</em>")
 
     if t == "cartoon":
@@ -34,7 +35,7 @@ def preview(option: DiagramOption, image_data: str = "") -> mo.Html | object:
 
     if t in ("layout", "combo"):
         if option.spec:
-            return mo.Html(wireframe.wrap_html(_sanitise_html(option.spec)))
+            return mo.Html(wireframe.wrap_html(_sanitise_html(option.spec), ratio))
         return mo.Html("<em>No layout spec available yet.</em>")
 
     return mo.Html(f"<em>Unknown diagram type: {t}</em>")

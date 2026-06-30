@@ -1,6 +1,7 @@
 from __future__ import annotations
 import json
 import os
+import re
 import tempfile
 
 # Incremental autosave of the project snapshot to disk, so a kernel crash or a
@@ -14,6 +15,23 @@ DEFAULT_FILENAME = "slide_project.autosave.json"
 def default_path() -> str:
     """Where autosaves are written — overridable via $SLIDEMAKER_AUTOSAVE."""
     return os.environ.get(ENV_VAR) or DEFAULT_FILENAME
+
+
+def slugify(name: str) -> str:
+    """Filesystem-safe slug from a project name ("My Deck!" -> "my-deck"); "" if empty."""
+    slug = re.sub(r"[^a-z0-9]+", "-", (name or "").lower()).strip("-")
+    return slug
+
+
+def path_for(name: str) -> str:
+    """Autosave path derived from a project name, falling back to default_path().
+
+    $SLIDEMAKER_AUTOSAVE still wins (explicit override) when set.
+    """
+    if os.environ.get(ENV_VAR):
+        return os.environ[ENV_VAR]
+    slug = slugify(name)
+    return f"{slug}.autosave.json" if slug else DEFAULT_FILENAME
 
 
 def write_snapshot(path: str, snapshot: dict) -> None:

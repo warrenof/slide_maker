@@ -25,3 +25,30 @@ IMAGE_MODELS: list[str] = [
     "google/gemini-3.1-flash-image",
     "openai/gpt-5-image",
 ]
+
+
+def split_catalogue(models: list) -> tuple[list[str], list[str]]:
+    """Split a raw OpenRouter /models catalogue into (chat_ids, image_ids).
+
+    A model is image-capable when "image" appears in its output modalities;
+    everything else (text output) is offered as a chat model. Returns sorted,
+    de-duped id lists. Falls back to the curated lists when the catalogue is
+    empty (e.g. the network fetch failed).
+    """
+    if not models:
+        return list(CHAT_MODELS), list(IMAGE_MODELS)
+
+    chat_ids: set[str] = set()
+    image_ids: set[str] = set()
+    for m in models:
+        mid = m.get("id")
+        if not mid:
+            continue
+        arch = m.get("architecture") or {}
+        out = arch.get("output_modalities") or []
+        # Some entries encode modality as "text+image->text"; check both shapes.
+        modality = arch.get("modality") or ""
+        is_image = "image" in out or "image" in modality.split("->")[-1]
+        (image_ids if is_image else chat_ids).add(mid)
+
+    return sorted(chat_ids), sorted(image_ids)

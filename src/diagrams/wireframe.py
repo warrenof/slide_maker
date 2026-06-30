@@ -21,6 +21,32 @@ INK = "#1a1a1a"
 # Distinct greys for categorical series (charts) — ordered for max contrast.
 CATEGORY_GREYS = ["#1a1a1a", "#777777", "#bdbdbd", "#4d4d4d", "#9a9a9a", "#dcdcdc"]
 
+# ── Slide aspect ratio ──────────────────────────────────────────────────────
+# Diagrams must fit a slide, so previews are framed and the model is told to
+# design landscape (no tall vertical Mermaid that overflows the screen).
+RATIOS = {"16:9": (16, 9), "4:3": (4, 3)}
+
+
+def ratio_tuple(ratio: str) -> tuple[int, int]:
+    return RATIOS.get(ratio, RATIOS["16:9"])
+
+
+def chart_size(ratio: str, width: int = 640) -> tuple[int, int]:
+    """Pixel (width, height) for a chart that fills a slide of the given ratio."""
+    w, h = ratio_tuple(ratio)
+    return width, round(width * h / w)
+
+
+def ratio_directive(ratio: str) -> str:
+    """Prompt clause telling the model to design for a landscape slide of `ratio`."""
+    return (
+        f" SLIDE FIT — design for a LANDSCAPE {ratio} slide. Lay content out "
+        "horizontally (e.g. Mermaid `graph LR`/`flowchart LR`, side-by-side columns), "
+        "keep hierarchies shallow, and never produce tall vertical stacks that would "
+        "overflow a slide."
+    )
+
+
 # Directive shared by Phase 3 option generation so the model authors unstyled,
 # layout-first specs from the start (a safety net still re-themes at render time).
 STYLE_DIRECTIVE = (
@@ -34,11 +60,11 @@ STYLE_DIRECTIVE = (
 
 # Appended to the image prompt itself when generating cartoon images.
 IMAGE_DIRECTIVE = (
-    " Render as a flat, low-fidelity GREYSCALE WIREFRAME mockup — no colour, no "
-    "gradients, no shadows, no decorative illustration or texture. Use plain boxes, "
-    "lines, and placeholder text to convey layout and information architecture. "
-    "Headings/labels in Arial, body text in Georgia. Looks like a black-and-white "
-    "design wireframe, not a finished graphic."
+    " Render as a flat, low-fidelity GREYSCALE WIREFRAME mockup in LANDSCAPE 16:9 "
+    "orientation — no colour, no gradients, no shadows, no decorative illustration or "
+    "texture. Use plain boxes, lines, and placeholder text to convey layout and "
+    "information architecture. Headings/labels in Arial, body text in Georgia. Looks "
+    "like a black-and-white design wireframe, not a finished graphic."
 )
 
 
@@ -70,14 +96,20 @@ _HTML_THEME = f"""
 """
 
 
-def wrap_html(html: str) -> str:
+def wrap_html(html: str, ratio: str = "16:9") -> str:
     """Wrap an LLM HTML/CSS snippet so it renders as a greyscale wireframe.
 
     `filter: grayscale(100%)` neutralises any colour the model emitted (keeping
     fills as greys, which preserves layout), while the cascade forces
     Arial/Georgia and removes shadows — so the user compares structure, not style.
+    The frame is constrained to the slide `ratio` (overflow scrolls) so the user
+    sees whether the layout fits.
     """
-    return f'{_HTML_THEME}<div class="wf-wrap">{html}</div>'
+    w, h = ratio_tuple(ratio)
+    return (
+        f'{_HTML_THEME}'
+        f'<div class="wf-wrap" style="aspect-ratio:{w}/{h};overflow:auto;">{html}</div>'
+    )
 
 
 # ── Mermaid graphs / diagrams ───────────────────────────────────────────────
@@ -114,12 +146,16 @@ def themed_mermaid(code: str) -> str:
 
 # ── Vega-Lite charts ────────────────────────────────────────────────────────
 
-def vega_config() -> dict:
-    """Greyscale + basic-font Vega-Lite `config` block enforced on every chart."""
+def vega_config(ratio: str = "16:9") -> dict:
+    """Greyscale + basic-font Vega-Lite `config` block enforced on every chart.
+
+    Sets a default view size matching the slide `ratio` so charts render landscape.
+    """
+    _w, _h = chart_size(ratio)
     return {
         "font": HEADING_FONT,
         "background": PAPER,
-        "view": {"stroke": LINE},
+        "view": {"stroke": LINE, "continuousWidth": _w, "continuousHeight": _h},
         "range": {
             "category": CATEGORY_GREYS,
             "ordinal": {"scheme": "greys"},
@@ -140,8 +176,17 @@ def vega_config() -> dict:
     }
 
 
-def themed_vega(spec: dict) -> dict:
-    """Merge the greyscale config into a Vega-Lite spec (our keys win)."""
+def themed_vega(spec: dict, ratio: str = "16:9") -> dict:
+    """Merge the greyscale config into a Vega-Lite spec (our keys win).
+
+    For single-view specs without an explicit size, also set width/height to the
+    slide ratio so the chart fills a landscape frame.
+    """
     merged = dict(spec)
-    merged["config"] = {**spec.get("config", {}), **vega_config()}
+    merged["config"] = {**spec.get("config", {}), **vega_config(ratio)}
+    if "width" not in merged and "layer" not in merged and "vconcat" not in merged \
+            and "hconcat" not in merged and "concat" not in merged and "facet" not in merged:
+        _w, _h = chart_size(ratio)
+        merged.setdefault("width", _w)
+        merged.setdefault("height", _h)
     return merged

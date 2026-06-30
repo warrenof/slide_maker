@@ -29,6 +29,8 @@ class SlideBrief:
     selected_index: int | None = None
     refined_description: str = ""
     image_data: str = ""   # base64 PNG or URL for cartoon renders
+    options_model: str = ""  # per-slide override; "" = use the configured default
+    image_model: str = ""    # per-slide override; "" = use the configured default
 
     @property
     def selected_option(self) -> DiagramOption | None:
@@ -73,7 +75,9 @@ def brief_to_dict(b: SlideBrief) -> dict:
             "options": [option_to_dict(o) for o in b.options],
             "selected_index": b.selected_index,
             "refined_description": b.refined_description,
-            "image_data": b.image_data}
+            "image_data": b.image_data,
+            "options_model": b.options_model,
+            "image_model": b.image_model}
 
 
 def brief_from_dict(d: dict) -> SlideBrief:
@@ -81,7 +85,9 @@ def brief_from_dict(d: dict) -> SlideBrief:
                       options=[option_from_dict(o) for o in d.get("options", [])],
                       selected_index=d.get("selected_index"),
                       refined_description=d.get("refined_description", ""),
-                      image_data=d.get("image_data", ""))
+                      image_data=d.get("image_data", ""),
+                      options_model=d.get("options_model", ""),
+                      image_model=d.get("image_model", ""))
 
 
 def get_option_spec(option: DiagramOption) -> str:
