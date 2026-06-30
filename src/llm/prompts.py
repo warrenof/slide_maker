@@ -1,5 +1,6 @@
 from __future__ import annotations
 from src.models import Slide
+from src.diagrams.wireframe import STYLE_DIRECTIVE
 
 
 def _system_base(context: str, target: str, content_mode: str, format_mode: str) -> str:
@@ -111,6 +112,7 @@ def options_messages(
     user = (
         f'For the slide titled "{slide.title}", propose exactly 3 distinct visualisation approaches.\n\n'
         "Each must have a different type from: graph, chart, diagram, cartoon, layout, combo.\n\n"
+        f"{STYLE_DIRECTIVE}\n\n"
         "For each option return an object with these keys:\n"
         '  "type": one of graph|chart|diagram|cartoon|layout|combo,\n'
         '  "label": short name (3-5 words),\n'
@@ -118,10 +120,11 @@ def options_messages(
         '  "spec": contains the visualisation code — format depends on type:\n'
         '    - graph or diagram: the raw Mermaid code as a plain string (no markdown fences, no backticks),\n'
         '    - chart: a valid Vega-lite specification as a nested JSON object (not stringified),\n'
-        '    - layout or combo: a self-contained HTML+CSS snippet as a plain string,\n'
+        '    - layout or combo: a self-contained HTML+CSS snippet using only greyscale, Arial '
+        "(headings/labels) and Georgia (body) — no colour or decorative styling,\n"
         '    - cartoon: use an empty string "" here,\n'
-        '  "image_prompt": for cartoon type only — a detailed multi-panel image generation prompt '
-        '(leave as "" for all other types).\n\n'
+        '  "image_prompt": for cartoon type only — a detailed image prompt for a greyscale, '
+        'unstyled layout/wireframe mockup (leave as "" for all other types).\n\n'
         'Return a JSON object with key "options": array of exactly 3 objects.'
         f"{steer_line}\n"
         f"Slide content:\n---\n{slide.content}\n---"

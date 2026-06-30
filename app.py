@@ -24,8 +24,30 @@ def _imports():
     )
     from src.diagrams import renderer as diagram_renderer
     from src.diagrams import cartoon as cartoon_mod
-    from src.export.markdown import compile_brief
-    # No return needed — all names above are auto-exported via body assignments
+    from src.export.markdown import compile_brief    # No return needed — all names above are auto-exported via body assignments
+
+    return (
+        CHAT_MODELS,
+        DiagramOption,
+        IMAGE_GEN,
+        IMAGE_MODELS,
+        PHASE1_SPLIT,
+        PHASE2_REVIEW,
+        PHASE3_OPTIONS,
+        SlideBrief,
+        ThreadPoolExecutor,
+        as_completed,
+        cartoon_mod,
+        compile_brief,
+        diagram_renderer,
+        format_option_label,
+        get_option_spec,
+        json,
+        llm_client,
+        llm_prompts,
+        mo,
+        os,
+    )
 
 
 @app.cell
@@ -35,15 +57,15 @@ def _header(mo):
     Upload a slide deck or outline and we'll enrich each slide with smart diagram options —
     producing a clear, exportable brief for any slide maker.
     """)
+    return
 
-
-# ══════════════════════════════════════════════════════════════════
-# PHASE 0 — Context & Options
-# ══════════════════════════════════════════════════════════════════
 
 @app.cell
 def _phase0_header(mo):
-    mo.md("## Setup")
+    mo.md("""
+    ## Setup
+    """)
+    return
 
 
 @app.cell
@@ -53,10 +75,18 @@ def _phase0_key_status(mo, os):
         mo.md("✅ API key loaded" if _key else "❌ `OPENROUTER_API_KEY` not set — add it to `.env` and restart"),
         kind="success" if _key else "danger",
     )
+    return
 
 
 @app.cell
-def _phase0_controls(mo, CHAT_MODELS, IMAGE_MODELS, PHASE2_REVIEW, PHASE3_OPTIONS, IMAGE_GEN):
+def _phase0_controls(
+    CHAT_MODELS,
+    IMAGE_GEN,
+    IMAGE_MODELS,
+    PHASE2_REVIEW,
+    PHASE3_OPTIONS,
+    mo,
+):
     context_input = mo.ui.text_area(
         label="Deck context (who, what, why)",
         placeholder="e.g. A 10-slide pitch for Series A investors explaining our B2B SaaS product",
@@ -105,12 +135,26 @@ def _phase0_controls(mo, CHAT_MODELS, IMAGE_MODELS, PHASE2_REVIEW, PHASE3_OPTION
         mo.hstack([target_input, content_mode_input, format_mode_input], gap=1),
         _advanced,
     ])
+    return (
+        content_mode_input,
+        context_input,
+        format_mode_input,
+        image_model_input,
+        options_model_input,
+        review_model_input,
+        target_input,
+    )
 
 
 @app.cell
 def _phase0_values(
-    context_input, target_input, content_mode_input, format_mode_input,
-    review_model_input, options_model_input, image_model_input,
+    content_mode_input,
+    context_input,
+    format_mode_input,
+    image_model_input,
+    options_model_input,
+    review_model_input,
+    target_input,
 ):
     ctx = context_input.value or "General presentation"
     target = target_input.value
@@ -119,15 +163,24 @@ def _phase0_values(
     review_model = review_model_input.value
     options_model = options_model_input.value
     image_model = image_model_input.value
+    return (
+        content_mode,
+        ctx,
+        format_mode,
+        image_model,
+        options_model,
+        review_model,
+        target,
+    )
 
-
-# ══════════════════════════════════════════════════════════════════
-# PHASE 1 — Upload & Parse
-# ══════════════════════════════════════════════════════════════════
 
 @app.cell
 def _phase1_header(mo):
-    mo.md("---\n## Phase 1 — Upload & Parse")
+    mo.md("""
+    ---
+    ## Phase 1 — Upload & Parse
+    """)
+    return
 
 
 @app.cell
@@ -147,6 +200,7 @@ def _sample_deck():
             "WALKTHROUGH.md was not found. Upload a file to continue.",
             source_format="md",
         )]
+    return (WALKTHROUGH_SLIDES,)
 
 
 @app.cell
@@ -161,13 +215,21 @@ def _phase1_upload(mo):
         mo.md("_— or —_"),
         use_sample_btn,
     ])
+    return file_upload, use_sample_btn
 
 
 @app.cell
 def _phase1_parse(
-    mo, file_upload, use_sample_btn, WALKTHROUGH_SLIDES,
-    ctx, target, content_mode, format_mode,
-    llm_client, llm_prompts, PHASE1_SPLIT,
+    PHASE1_SPLIT,
+    WALKTHROUGH_SLIDES,
+    content_mode,
+    ctx,
+    file_upload,
+    format_mode,
+    llm_client,
+    llm_prompts,
+    target,
+    use_sample_btn,
 ):
     from src.parsers import pptx as _pptx_p, html as _html_p
     from src.parsers import markdown as _md_p, text as _txt_p
@@ -199,6 +261,7 @@ def _phase1_parse(
                     parsed_slides = _txt_p.parse_local(_data)
         except Exception as _e:
             parse_error = f"{type(_e).__name__}: {_e}"
+    return parse_error, parsed_slides
 
 
 @app.cell
@@ -207,10 +270,11 @@ def _phase1_slide_state(mo):
     # Kept in mo.state so add/delete/reorder survive re-runs (and feed save/load).
     get_slides, set_slides = mo.state([])
     get_seed_sig, set_seed_sig = mo.state(None)
+    return get_seed_sig, get_slides, set_seed_sig, set_slides
 
 
 @app.cell
-def _phase1_seed(parsed_slides, get_seed_sig, set_seed_sig, set_slides):
+def _phase1_seed(get_seed_sig, parsed_slides: list, set_seed_sig, set_slides):
     import hashlib
     import json as _json
 
@@ -226,10 +290,11 @@ def _phase1_seed(parsed_slides, get_seed_sig, set_seed_sig, set_slides):
     if _payload and _sig != get_seed_sig():
         set_slides(_payload)
         set_seed_sig(_sig)
+    return
 
 
 @app.cell
-def _phase1_edit_ui(mo, get_slides, parse_error):
+def _phase1_edit_ui(get_slides, mo, parse_error: str):
     _slides = get_slides()
 
     mo.stop(
@@ -264,10 +329,19 @@ def _phase1_edit_ui(mo, get_slides, parse_error):
         mo.accordion(_items),
         add_btn,
     ])
+    return add_btn, del_btns, down_btns, slide_editors, up_btns
 
 
 @app.cell
-def _phase1_structural(get_slides, set_slides, slide_editors, del_btns, up_btns, down_btns, add_btn):
+def _phase1_structural(
+    add_btn,
+    del_btns,
+    down_btns,
+    get_slides,
+    set_slides,
+    slide_editors,
+    up_btns,
+):
     # Fold current text edits back into the list, then apply at most one structural
     # action. set_slides re-renders the editors (self-loops disabled, so no cycle).
     _cur = [dict(_d) for _d in get_slides()]
@@ -299,111 +373,160 @@ def _phase1_structural(get_slides, set_slides, slide_editors, del_btns, up_btns,
 
     if _changed:
         set_slides(_cur)
+    return
 
 
 @app.cell
 def _phase1_confirm_btn(mo):
     confirm_slides_btn = mo.ui.run_button(label="Confirm slides ✓")
     confirm_slides_btn
+    return (confirm_slides_btn,)
 
 
 @app.cell
-def _phase1_confirmed_slides(mo, confirm_slides_btn, get_slides, slide_editors):
-    confirmed_slides: list = []
+def _phase1_confirm_state(mo):
+    # Confirmation lives in state so it survives the run_button's auto-reset.
+    # Gating the pipeline directly on the transient button + mo.stop lets the
+    # reset cycle cancel the already-scheduled Phase 1.5 rewrite (mo.stop drops
+    # descendants), which is why confirm appeared to do nothing.
+    get_confirmed, set_confirmed = mo.state([])
+    return get_confirmed, set_confirmed
 
+
+@app.cell
+def _phase1_confirm_handler(
+    confirm_slides_btn,
+    get_slides,
+    set_confirmed,
+    slide_editors,
+):
+    # Button-referencing handler — runs on click AND on the auto-reset. It must
+    # NOT call mo.stop (that would cancel descendants on reset) and only writes
+    # state when actually clicked, so the reset leaves confirmation intact.
+    if confirm_slides_btn.value:
+        from src.models import Slide as _Slide2
+        # Fold the latest text edits into the working list at confirm time.
+        _cur = [dict(_d) for _d in get_slides()]
+        for _i, _e in enumerate(slide_editors.value):
+            if _i < len(_cur):
+                _cur[_i].update(_e)
+        set_confirmed([
+            _Slide2(
+                index=_i,
+                title=_row.get("title", f"Slide {_i+1}"),
+                content=_row.get("content", ""),
+                notes=_row.get("notes", ""),
+                source_format=_row.get("source_format", ""),
+            )
+            for _i, _row in enumerate(_cur)
+        ])
+    return
+
+
+@app.cell
+def _phase1_confirmed_slides(get_confirmed):
+    # Plain value read (no mo.stop) so downstream cells always see the confirmed
+    # list; Phase 1.5/2 do their own gating on it.
+    confirmed_slides = get_confirmed()
+    return (confirmed_slides,)
+
+
+@app.cell
+def _phase1_confirm_status(confirmed_slides, mo):
     mo.stop(
-        not confirm_slides_btn.value,
+        not confirmed_slides,
         mo.md("_Review the slides above, then press **Confirm slides** to proceed._"),
     )
-
-    from src.models import Slide as _Slide2
-    # Fold the latest text edits into the working list at confirm time.
-    _cur = [dict(_d) for _d in get_slides()]
-    for _i, _e in enumerate(slide_editors.value):
-        if _i < len(_cur):
-            _cur[_i].update(_e)
-
-    confirmed_slides = [
-        _Slide2(
-            index=_i,
-            title=_row.get("title", f"Slide {_i+1}"),
-            content=_row.get("content", ""),
-            notes=_row.get("notes", ""),
-            source_format=_row.get("source_format", ""),
-        )
-        for _i, _row in enumerate(_cur)
-    ]
     mo.callout(mo.md(f"✅ {len(confirmed_slides)} slides confirmed."), kind="success")
 
 
-# ══════════════════════════════════════════════════════════════════
-# PHASE 2 — Flow Review
-# ══════════════════════════════════════════════════════════════════
-
-# ══════════════════════════════════════════════════════════════════
-# PHASE 1.5 — Content Rewrite (amend / rewrite modes)
-# ══════════════════════════════════════════════════════════════════
-
 @app.cell
 def _phase15_rewrite(
-    mo, confirmed_slides, content_mode, ctx, target, format_mode,
-    review_model, llm_client, llm_prompts,
+    confirmed_slides: list,
+    content_mode,
+    ctx,
+    format_mode,
+    llm_client,
+    llm_prompts,
+    mo,
+    review_model,
+    target,
 ):
     rewrite_raw: dict = {}
     rewrite_error: str = ""
 
-    # Only the amend/rewrite modes transform content; "keep" skips the call entirely.
-    mo.stop(not confirmed_slides or content_mode == "keep")
-
-    with mo.status.spinner(f"Applying '{content_mode}' rewrite to slide content…"):
-        try:
-            _msgs = llm_prompts.rewrite_messages(confirmed_slides, ctx, target, content_mode, format_mode)
-            rewrite_raw = llm_client.chat_json(_msgs, review_model)
-        except Exception as _e:
-            rewrite_error = f"{type(_e).__name__}: {_e}"
+    # Only amend/rewrite modes transform content; "keep" skips the call. Use a
+    # conditional (not mo.stop) so this cell always completes — mo.stop here
+    # would drop the defs of descendants (effective_slides → Phase 2 review).
+    if confirmed_slides and content_mode != "keep":
+        with mo.status.spinner(f"Applying '{content_mode}' rewrite to slide content…"):
+            try:
+                _msgs = llm_prompts.rewrite_messages(confirmed_slides, ctx, target, content_mode, format_mode)
+                rewrite_raw = llm_client.chat_json(_msgs, review_model)
+            except Exception as _e:
+                rewrite_error = f"{type(_e).__name__}: {_e}"
+    return rewrite_error, rewrite_raw
 
 
 @app.cell
-def _phase15_display(mo, confirmed_slides, content_mode, rewrite_raw, rewrite_error):
+def _phase15_display(
+    confirmed_slides: list,
+    content_mode,
+    mo,
+    rewrite_error: str,
+    rewrite_raw: dict,
+):
+    # Always define rewrite_toggles (consumed by _phase15_effective). Use
+    # conditionals, not mo.stop, so this cell never drops descendants' defs.
     rewrite_toggles = mo.ui.array([])
 
-    mo.stop(content_mode == "keep" or (not rewrite_raw and not rewrite_error))
+    if content_mode == "keep" or (not rewrite_raw and not rewrite_error):
+        _out = mo.md("")
+    elif rewrite_error:
+        _out = mo.callout(
+            mo.md(f"**Rewrite failed (keeping originals):** {rewrite_error}"), kind="danger"
+        )
+    else:
+        _items = rewrite_raw.get("slides", [])
+        _map = {it.get("index", _i): it for _i, it in enumerate(_items)}
 
-    if rewrite_error:
-        mo.stop(True, mo.callout(mo.md(f"**Rewrite failed (keeping originals):** {rewrite_error}"), kind="danger"))
+        rewrite_toggles = mo.ui.array([
+            mo.ui.switch(label="Use rewritten version", value=True)
+            for _ in confirmed_slides
+        ])
 
-    _items = rewrite_raw.get("slides", [])
-    _map = {it.get("index", _i): it for _i, it in enumerate(_items)}
+        _cards = []
+        for _i, _s in enumerate(confirmed_slides):
+            _rw = _map.get(_i, {})
+            _cards.append(mo.callout(
+                mo.vstack([
+                    mo.md(f"**Slide {_i + 1}: {_s.title}**"),
+                    mo.hstack([
+                        mo.vstack([mo.md("**Original**"), mo.md(_s.content or "_empty_")]),
+                        mo.vstack([mo.md("**Rewritten**"), mo.md(_rw.get("content", "_(no rewrite returned)_"))]),
+                    ], gap=1, widths="equal"),
+                    rewrite_toggles[_i],
+                ]),
+                kind="neutral",
+            ))
 
-    rewrite_toggles = mo.ui.array([
-        mo.ui.switch(label="Use rewritten version", value=True)
-        for _ in confirmed_slides
-    ])
+        _out = mo.vstack([
+            mo.md(f"## Phase 1.5 — Content Rewrite ({content_mode})"),
+            mo.md("Compare original vs rewritten and accept or reject each, then continue to review."),
+            *_cards,
+        ])
 
-    _cards = []
-    for _i, _s in enumerate(confirmed_slides):
-        _rw = _map.get(_i, {})
-        _cards.append(mo.callout(
-            mo.vstack([
-                mo.md(f"**Slide {_i + 1}: {_s.title}**"),
-                mo.hstack([
-                    mo.vstack([mo.md("**Original**"), mo.md(_s.content or "_empty_")]),
-                    mo.vstack([mo.md("**Rewritten**"), mo.md(_rw.get("content", "_(no rewrite returned)_"))]),
-                ], gap=1, widths="equal"),
-                rewrite_toggles[_i],
-            ]),
-            kind="neutral",
-        ))
-
-    mo.vstack([
-        mo.md(f"## Phase 1.5 — Content Rewrite ({content_mode})"),
-        mo.md("Compare original vs rewritten and accept or reject each, then continue to review."),
-        *_cards,
-    ])
+    _out
+    return (rewrite_toggles,)
 
 
 @app.cell
-def _phase15_effective(confirmed_slides, content_mode, rewrite_raw, rewrite_toggles):
+def _phase15_effective(
+    confirmed_slides: list,
+    content_mode,
+    rewrite_raw: dict,
+    rewrite_toggles,
+):
     import dataclasses as _dc
 
     if content_mode == "keep":
@@ -422,122 +545,161 @@ def _phase15_effective(confirmed_slides, content_mode, rewrite_raw, rewrite_togg
                 ))
             else:
                 effective_slides.append(_s)
+    return (effective_slides,)
 
-
-# ══════════════════════════════════════════════════════════════════
-# PHASE 2 — Flow Review
-# ══════════════════════════════════════════════════════════════════
 
 @app.cell
 def _phase2_header(mo):
-    mo.md("---\n## Phase 2 — Flow Review")
+    mo.md("""
+    ---
+    ## Phase 2 — Flow Review
+    """)
+    return
 
 
 @app.cell
 def _phase2_review(
-    mo, effective_slides, ctx, target, content_mode, format_mode,
-    review_model, llm_client, llm_prompts,
+    content_mode,
+    ctx,
+    effective_slides,
+    format_mode,
+    llm_client,
+    llm_prompts,
+    mo,
+    review_model,
+    target,
 ):
     review_raw: dict = {}
     review_error: str = ""
 
-    mo.stop(not effective_slides)
-
-    with mo.status.spinner("Reviewing deck flow with AI…"):
-        try:
-            _msgs = llm_prompts.review_messages(effective_slides, ctx, target, content_mode, format_mode)
-            review_raw = llm_client.chat_json(_msgs, review_model)
-        except Exception as _e:
-            review_error = f"{type(_e).__name__}: {_e}"
+    # Conditional, not mo.stop: review_raw/review_error feed downstream cells.
+    if effective_slides:
+        with mo.status.spinner("Reviewing deck flow with AI…"):
+            try:
+                _msgs = llm_prompts.review_messages(effective_slides, ctx, target, content_mode, format_mode)
+                review_raw = llm_client.chat_json(_msgs, review_model)
+            except Exception as _e:
+                review_error = f"{type(_e).__name__}: {_e}"
+    return review_error, review_raw
 
 
 @app.cell
-def _phase2_display(mo, review_raw, review_error):
+def _phase2_display(mo, review_error: str, review_raw: dict):
+    # Always define per_slide / suggestion_toggles (consumed downstream); use
+    # conditionals, not mo.stop, so this cell never drops descendants' defs.
     suggestion_toggles = mo.ui.array([])
     per_slide: list = []
 
-    mo.stop(not review_raw and not review_error)
+    if not review_raw and not review_error:
+        _out = mo.md("")
+    elif review_error:
+        _out = mo.callout(mo.md(f"**Review failed:** {review_error}"), kind="danger")
+    else:
+        _score = review_raw.get("audience_fit_score", "?")
+        _overall = review_raw.get("overall_feedback", "")
+        per_slide = review_raw.get("per_slide", [])
 
-    if review_error:
-        mo.stop(True, mo.callout(mo.md(f"**Review failed:** {review_error}"), kind="danger"))
+        suggestion_toggles = mo.ui.array([
+            mo.ui.switch(label="Accept this suggestion", value=False)
+            for _ in per_slide
+        ])
 
-    _score = review_raw.get("audience_fit_score", "?")
-    _overall = review_raw.get("overall_feedback", "")
-    per_slide = review_raw.get("per_slide", [])
-
-    suggestion_toggles = mo.ui.array([
-        mo.ui.switch(label="Accept this suggestion", value=False)
-        for _ in per_slide
-    ])
-
-    _cards = []
-    for _i, _s in enumerate(per_slide):
-        _priority = _s.get("priority", "medium")
-        _kind = {"high": "danger", "medium": "warn", "low": "info"}.get(_priority, "info")
-        _cards.append(
-            mo.callout(
-                mo.vstack([
-                    mo.md(f"**Slide {_s.get('index', 0) + 1}** [{_priority.upper()}]: {_s.get('issue', '')}"),
-                    mo.md(f"_Suggestion:_ {_s.get('suggestion', '')}"),
-                    suggestion_toggles[_i],
-                ]),
-                kind=_kind,
+        _cards = []
+        for _i, _s in enumerate(per_slide):
+            _priority = _s.get("priority", "medium")
+            _kind = {"high": "danger", "medium": "warn", "low": "info"}.get(_priority, "info")
+            _cards.append(
+                mo.callout(
+                    mo.vstack([
+                        mo.md(f"**Slide {_s.get('index', 0) + 1}** [{_priority.upper()}]: {_s.get('issue', '')}"),
+                        mo.md(f"_Suggestion:_ {_s.get('suggestion', '')}"),
+                        suggestion_toggles[_i],
+                    ]),
+                    kind=_kind,
+                )
             )
-        )
 
-    mo.vstack([
-        mo.md(f"### Overall feedback  ·  Audience fit: {_score}/10"),
-        mo.md(_overall),
-        mo.md("### Per-slide suggestions") if _cards else mo.Html(""),
-        *_cards,
-    ])
+        _out = mo.vstack([
+            mo.md(f"### Overall feedback  ·  Audience fit: {_score}/10"),
+            mo.md(_overall),
+            mo.md("### Per-slide suggestions") if _cards else mo.Html(""),
+            *_cards,
+        ])
+
+    _out
+    return per_slide, suggestion_toggles
 
 
 @app.cell
-def _phase2_proceed_btn(mo, review_raw):
+def _phase2_proceed_btn(mo, review_raw: dict):
+    # Always define proceed_btn (consumed by the apply handler); only display it
+    # once a review exists — a mo.stop here would drop the button's def.
     proceed_btn = mo.ui.run_button(label="Proceed to enrichment →")
-    mo.stop(not review_raw)
-    proceed_btn
+    proceed_btn if review_raw else mo.md("")
+    return (proceed_btn,)
 
 
 @app.cell
-def _phase2_apply(mo, proceed_btn, effective_slides, per_slide, suggestion_toggles):
-    reviewed_slides: list = []
+def _phase2_reviewed_state(mo):
+    # Like confirmation, the proceed step lives in state so it survives the
+    # run_button's auto-reset (which would otherwise cancel Phase 3 generation).
+    get_reviewed, set_reviewed = mo.state([])
+    return get_reviewed, set_reviewed
 
+
+@app.cell
+def _phase2_apply_handler(
+    effective_slides,
+    per_slide: list,
+    proceed_btn,
+    set_reviewed,
+    suggestion_toggles,
+):
+    # Button-referencing handler — no mo.stop, writes state only on actual click.
+    if proceed_btn.value:
+        import dataclasses as _dataclasses
+        _slides_work = [_dataclasses.replace(s) for s in effective_slides]
+        _accepted = suggestion_toggles.value
+        for _i, (_suggestion, _accepted_flag) in enumerate(zip(per_slide, _accepted)):
+            if _accepted_flag:
+                _idx = _suggestion.get("index", -1)
+                if 0 <= _idx < len(_slides_work):
+                    _note = f"[Review suggestion] {_suggestion.get('suggestion', '')}"
+                    _slides_work[_idx].notes = (
+                        (_slides_work[_idx].notes + "\n" if _slides_work[_idx].notes else "")
+                        + _note
+                    )
+        set_reviewed(_slides_work)
+    return
+
+
+@app.cell
+def _phase2_reviewed_value(get_reviewed):
+    # Plain value read (no mo.stop) so Phase 3 always sees the reviewed list.
+    reviewed_slides = get_reviewed()
+    return (reviewed_slides,)
+
+
+@app.cell
+def _phase2_apply_status(mo, reviewed_slides):
     mo.stop(
-        not proceed_btn.value,
+        not reviewed_slides,
         mo.md("_Review suggestions above, then press **Proceed**._"),
     )
-
-    import dataclasses as _dataclasses
-    _slides_work = [_dataclasses.replace(s) for s in effective_slides]
-    _accepted = suggestion_toggles.value
-
-    for _i, (_suggestion, _accepted_flag) in enumerate(zip(per_slide, _accepted)):
-        if _accepted_flag:
-            _idx = _suggestion.get("index", -1)
-            if 0 <= _idx < len(_slides_work):
-                _note = f"[Review suggestion] {_suggestion.get('suggestion', '')}"
-                _slides_work[_idx].notes = (
-                    (_slides_work[_idx].notes + "\n" if _slides_work[_idx].notes else "")
-                    + _note
-                )
-
-    reviewed_slides = _slides_work
     mo.callout(mo.md("✅ Proceeding to per-slide enrichment."), kind="success")
 
 
-# ══════════════════════════════════════════════════════════════════
-# PHASE 3 — Per-slide Enrichment
-# ══════════════════════════════════════════════════════════════════
-
 @app.cell
 def _phase3_header(mo):
-    mo.md("---\n## Phase 3 — Per-Slide Enrichment")
+    mo.md("""
+    ---
+    ## Phase 3 — Per-Slide Enrichment
+    """)
+    return
 
 
 @app.cell
-def _phase3_options_helper(json, DiagramOption):
+def _phase3_options_helper(DiagramOption, json):
     # Shared raw-options → [DiagramOption] conversion (used by full-deck gen and
     # per-slide regenerate). chart specs arrive as nested dicts; others as strings.
     def opts_from_raw(opts_raw):
@@ -554,19 +716,33 @@ def _phase3_options_helper(json, DiagramOption):
             ))
         return options
 
+    return (opts_from_raw,)
+
 
 @app.cell
 def _phase3_briefs_state(mo):
     # Phase 3 briefs live in state so per-slide regenerate replaces one entry
     # without re-running the whole deck (and so save/load can re-seed them).
     get_briefs, set_briefs = mo.state([])
+    return get_briefs, set_briefs
 
 
 @app.cell
 def _phase3_generate(
-    mo, reviewed_slides, ctx, target, content_mode, format_mode,
-    options_model, llm_client, llm_prompts, opts_from_raw, set_briefs,
-    SlideBrief, ThreadPoolExecutor, as_completed,
+    SlideBrief,
+    ThreadPoolExecutor,
+    as_completed,
+    content_mode,
+    ctx,
+    format_mode,
+    llm_client,
+    llm_prompts,
+    mo,
+    options_model,
+    opts_from_raw,
+    reviewed_slides: list,
+    set_briefs,
+    target,
 ):
     gen_error: str = ""
 
@@ -594,16 +770,24 @@ def _phase3_generate(
             set_briefs(_briefs)
         except Exception as _e:
             gen_error = f"{type(_e).__name__}: {_e}"
+    return (gen_error,)
 
 
 @app.cell
 def _phase3_briefs_value(get_briefs):
     # Convenience alias so downstream cells read a plain list.
     all_briefs = get_briefs()
+    return (all_briefs,)
 
 
 @app.cell
-def _phase3_widgets(mo, all_briefs, gen_error, format_option_label, get_option_spec):
+def _phase3_widgets(
+    all_briefs,
+    format_option_label,
+    gen_error: str,
+    get_option_spec,
+    mo,
+):
     """Create all Phase 3 widgets. .value must be read in a separate cell."""
     option_radios = mo.ui.array([])
     refined_texts = mo.ui.array([])
@@ -692,10 +876,20 @@ def _phase3_widgets(mo, all_briefs, gen_error, format_option_label, get_option_s
         mo.ui.run_button(label="↻ Regenerate options")
         for _ in all_briefs
     ])
+    return (
+        cartoon_prompts,
+        generate_image_btns,
+        label_lists,
+        option_radios,
+        refined_texts,
+        regen_btns,
+        spec_editors,
+        steer_texts,
+    )
 
 
 @app.cell
-def _finalize_helper(format_option_label, SlideBrief):
+def _finalize_helper(SlideBrief, format_option_label):
     import dataclasses as _dcf
 
     def finalize_briefs(briefs, label_lists, option_radios, refined_texts,
@@ -745,13 +939,31 @@ def _finalize_helper(format_option_label, SlideBrief):
             ))
         return out
 
+    return (finalize_briefs,)
+
 
 @app.cell
 def _phase3_regen(
-    mo, get_briefs, set_briefs, steer_texts, regen_btns,
-    ctx, target, content_mode, format_mode, options_model,
-    llm_client, llm_prompts, opts_from_raw, finalize_briefs,
-    label_lists, option_radios, refined_texts, cartoon_prompts, spec_editors, get_images,
+    cartoon_prompts,
+    content_mode,
+    ctx,
+    finalize_briefs,
+    format_mode,
+    get_briefs,
+    get_images,
+    label_lists: list,
+    llm_client,
+    llm_prompts,
+    mo,
+    option_radios,
+    options_model,
+    opts_from_raw,
+    refined_texts,
+    regen_btns,
+    set_briefs,
+    spec_editors,
+    steer_texts,
+    target,
 ):
     import dataclasses as _dc
 
@@ -783,14 +995,25 @@ def _phase3_regen(
             _err = f"{type(_e).__name__}: {_e}"
 
     mo.callout(mo.md(f"**Regenerate failed:** {_err}"), kind="danger") if _err else mo.Html("")
+    return
 
 
 @app.cell
 def _phase3_panels(
-    mo, all_briefs, label_lists,
-    option_radios, refined_texts, cartoon_prompts, generate_image_btns, spec_editors,
-    steer_texts, regen_btns,
-    diagram_renderer, format_option_label, get_images,
+    all_briefs,
+    cartoon_mod,
+    cartoon_prompts,
+    diagram_renderer,
+    format_option_label,
+    generate_image_btns,
+    get_images,
+    label_lists: list,
+    mo,
+    option_radios,
+    refined_texts,
+    regen_btns,
+    spec_editors,
+    steer_texts,
 ):
     """Read widget .values and render slide panels. Separate from widget creation per Marimo rules."""
     mo.stop(not all_briefs)
@@ -829,7 +1052,9 @@ def _phase3_panels(
 
         if _is_cartoon:
             _img = _images.get(_s.index, "")
-            _img_preview = mo.image(src=_img, rounded=True) if _img else mo.callout(
+            # Pass raw bytes (not the data URI) so marimo hosts it as a virtual
+            # file instead of inlining base64 into this cell's output.
+            _img_preview = mo.image(src=cartoon_mod.to_display_src(_img), rounded=True) if _img else mo.callout(
                 mo.md("No image yet — edit the prompt and press **Generate cartoon image**."),
                 kind="info",
             )
@@ -866,6 +1091,7 @@ def _phase3_panels(
         mo.md(f"**{len(all_briefs)} slides ready** — select an approach for each, refine the brief, then export."),
         *_panels,
     ])
+    return
 
 
 @app.cell
@@ -873,12 +1099,19 @@ def _phase3_image_state(mo):
     # Persistent map of {slide_index: image_data_uri}. Survives across re-runs
     # so generating a second cartoon doesn't wipe the first. Read via get_images().
     get_images, set_images = mo.state({})
+    return get_images, set_images
 
 
 @app.cell
 def _phase3_cartoon_images(
-    mo, all_briefs, cartoon_prompts, generate_image_btns, image_model, cartoon_mod,
-    get_images, set_images,
+    all_briefs,
+    cartoon_mod,
+    cartoon_prompts,
+    generate_image_btns,
+    get_images,
+    image_model,
+    mo,
+    set_images,
 ):
     mo.stop(not all_briefs)
 
@@ -906,29 +1139,43 @@ def _phase3_cartoon_images(
         mo.md("**Image generation errors:**\n" + "\n".join(f"- {e}" for e in _errors)),
         kind="danger",
     ) if _errors else mo.Html("")
+    return
 
-
-# ══════════════════════════════════════════════════════════════════
-# PHASE 4 — Export
-# ══════════════════════════════════════════════════════════════════
 
 @app.cell
 def _phase4_header(mo):
-    mo.md("---\n## Phase 4 — Export Brief")
+    mo.md("""
+    ---
+    ## Phase 4 — Export Brief
+    """)
+    return
 
 
 @app.cell
-def _phase4_export_btn(mo, all_briefs):
+def _phase4_export_btn(all_briefs, mo):
     export_btn = mo.ui.run_button(label="Generate brief →")
     mo.stop(not all_briefs)
     export_btn
+    return (export_btn,)
 
 
 @app.cell
 def _phase4_download(
-    mo, export_btn, all_briefs, label_lists,
-    option_radios, refined_texts, cartoon_prompts, spec_editors, get_images,
-    compile_brief, ctx, target, content_mode, format_mode, finalize_briefs,
+    all_briefs,
+    cartoon_prompts,
+    compile_brief,
+    content_mode,
+    ctx,
+    export_btn,
+    finalize_briefs,
+    format_mode,
+    get_images,
+    label_lists: list,
+    mo,
+    option_radios,
+    refined_texts,
+    spec_editors,
+    target,
 ):
     mo.stop(not export_btn.value, mo.md("_Press **Generate brief** to compile and download._"))
 
@@ -940,7 +1187,7 @@ def _phase4_download(
 
     mo.vstack([
         mo.callout(mo.md("✅ Brief compiled — click below to download."), kind="success"),
-        mo.ui.download(
+        mo.download(
             data=_md_content.encode("utf-8"),
             filename="slide_brief.md",
             mimetype="text/markdown",
@@ -949,22 +1196,33 @@ def _phase4_download(
         mo.md("### Preview"),
         mo.md(_md_content),
     ])
+    return
 
-
-# ══════════════════════════════════════════════════════════════════
-# Save / Load project
-# ══════════════════════════════════════════════════════════════════
 
 @app.cell
 def _save_load_header(mo):
-    mo.md("---\n## Save / Load Project")
+    mo.md("""
+    ---
+    ## Save / Load Project
+    """)
+    return
 
 
 @app.cell
 def _save_project(
-    mo, all_briefs, label_lists, option_radios, refined_texts,
-    cartoon_prompts, spec_editors, get_images, finalize_briefs,
-    ctx, target, content_mode, format_mode,
+    all_briefs,
+    cartoon_prompts,
+    content_mode,
+    ctx,
+    finalize_briefs,
+    format_mode,
+    get_images,
+    label_lists: list,
+    mo,
+    option_radios,
+    refined_texts,
+    spec_editors,
+    target,
 ):
     import json as _json
     from src.models import brief_to_dict, slide_to_dict
@@ -989,11 +1247,12 @@ def _save_project(
 
     mo.vstack([
         mo.md("Save the full session (slides, selections, refined text, images) to resume later:"),
-        mo.ui.download(
+        mo.download(
             data=_data, filename="slide_project.json",
             mimetype="application/json", label="💾 Save project (.json)",
         ),
     ])
+    return
 
 
 @app.cell
@@ -1003,10 +1262,11 @@ def _load_project(mo):
         mo.md("Restore a previously saved project (overwrites the current session):"),
         project_upload,
     ])
+    return (project_upload,)
 
 
 @app.cell
-def _load_apply(mo, project_upload, set_slides, set_briefs, set_images):
+def _load_apply(mo, project_upload, set_briefs, set_images, set_slides):
     import json as _json
     from src.models import brief_from_dict
 
@@ -1038,10 +1298,11 @@ def _load_apply(mo, project_upload, set_slides, set_briefs, set_images):
     except Exception as _e:
         _out = mo.callout(mo.md(f"**Load failed:** {type(_e).__name__}: {_e}"), kind="danger")
     _out
+    return
 
 
 @app.cell
-def _usage_footer(mo, llm_client, review_raw, all_briefs, get_images):
+def _usage_footer(all_briefs, get_images, llm_client, mo, review_raw: dict):
     # Depends on phase outputs so the tally refreshes as work progresses.
     _ = (review_raw, all_briefs, get_images())
     _u = llm_client.get_usage()
@@ -1058,6 +1319,7 @@ def _usage_footer(mo, llm_client, review_raw, all_briefs, get_images):
             kind="neutral",
         )
     _out
+    return
 
 
 if __name__ == "__main__":

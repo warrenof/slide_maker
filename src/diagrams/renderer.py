@@ -2,7 +2,7 @@ from __future__ import annotations
 import re
 import marimo as mo
 from src.models import DiagramOption
-from src.diagrams import mermaid, chart, cartoon
+from src.diagrams import mermaid, chart, cartoon, wireframe
 
 
 def _sanitise_html(html: str) -> str:
@@ -34,7 +34,7 @@ def preview(option: DiagramOption, image_data: str = "") -> mo.Html | object:
 
     if t in ("layout", "combo"):
         if option.spec:
-            return mo.Html(_sanitise_html(option.spec))
+            return mo.Html(wireframe.wrap_html(_sanitise_html(option.spec)))
         return mo.Html("<em>No layout spec available yet.</em>")
 
     return mo.Html(f"<em>Unknown diagram type: {t}</em>")

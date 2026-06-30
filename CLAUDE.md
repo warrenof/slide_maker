@@ -35,7 +35,7 @@ The pipeline is a single Marimo reactive app (`app.py`) backed by a pure-Python 
 - **Never mutate objects across cells.** Downstream cells get the value from the producing cell, not from a cell that mutated it. Phase 3 reads `option_radios.value`, `refined_texts.value`, `cartoon_prompts.value` in Phase 4 instead of mutating `all_briefs`.
 - **Use `mo.ui.array` / `mo.ui.dictionary` for collections of widgets**, not plain Python lists/dicts. Plain containers are not reactive.
 - **`mo.ui.radio.value` returns the selected key string**, not a dict value. Options are passed as a list of strings.
-- **`mo.ui.download()`** — not `mo.download()`.
+- **`mo.download()`** — not `mo.ui.download()` (the latter does not exist in marimo 0.23).
 - **`mo.accordion()`** — not `mo.ui.accordion()`. Accordion lives at the top-level `mo` namespace.
 - **`gap` in `mo.hstack`/`mo.vstack` is a `float` (rem units)**, not a CSS string. Use `gap=1`, not `gap="1rem"`.
 - **Never read `.value` of a widget in the cell that created it.** Marimo raises `RuntimeError` if you access `widget.value` in the same cell that constructed the widget. Create widgets in one cell, read `.value` in a downstream cell.
@@ -57,18 +57,22 @@ The pipeline is a single Marimo reactive app (`app.py`) backed by a pure-Python 
 - `src/llm/prompts.py` — all prompt templates as pure functions returning `list[dict]`: `split_messages`, `rewrite_messages` (Phase 1.5), `review_messages`, `options_messages` (takes optional `steer` for per-slide regenerate)
 - `src/llm/models.py` — default model IDs per phase; `CHAT_MODELS` and `IMAGE_MODELS` for UI dropdowns
 - `src/parsers/{pptx,html,markdown,text}.py` — each exports `parse(data: bytes) -> list[Slide]`
-- `src/diagrams/renderer.py` — dispatches `DiagramOption` to correct renderer; strips `<script>` tags from LLM-generated HTML before calling `mo.Html()`
-- `src/diagrams/mermaid.py` — renders via Marimo's built-in `mo.mermaid()` (raw `<script>` injection does not execute), with a collapsible source view below
+- `src/diagrams/renderer.py` — dispatches `DiagramOption` to correct renderer; strips `<script>` tags from LLM-generated HTML, then wraps layout/combo HTML in the wireframe theme before calling `mo.Html()`
+- `src/diagrams/mermaid.py` — renders via Marimo's built-in `mo.mermaid()` (raw `<script>` injection does not execute), with a collapsible source view below; prepends the wireframe greyscale init directive
+- `src/diagrams/wireframe.py` — **shared "unstyled wireframe" design language** (greyscale ramp, Arial headings / Georgia body) applied to every diagram type so the user compares layout & information architecture, not branding. Pure (no marimo dep): `wrap_html()` (grayscale-filter + font cascade for layout/combo), `themed_mermaid()` (greyscale `%%{init}%%`), `themed_vega()` (greyscale config merge), `STYLE_DIRECTIVE` (Phase 3 prompt), `IMAGE_DIRECTIVE` (cartoon prompt suffix)
+- `src/diagrams/cartoon.py` — `generate()` appends `IMAGE_DIRECTIVE` then `_to_wireframe()` forces greyscale + downscales to ≤1024px + recompresses to JPEG (cuts payload ~10-30× for memory/snapshot/export and cell-output limits); `to_display_src()` decodes the data URI to bytes so `mo.image` hosts a virtual file instead of inlining base64
 - `src/export/markdown.py` — `compile_brief()` turns `list[SlideBrief]` → MD string; embeds cartoon images as base64
 
 ### Diagram type rendering
 
+All four renderers apply the shared **greyscale wireframe theme** (`src/diagrams/wireframe.py`) — Arial headings / Georgia body, no colour — so options read as low-fidelity layouts the user can mentally re-brand.
+
 | Type | Renderer | Output |
 |---|---|---|
-| graph / diagram | `mo.mermaid()` | rendered diagram + collapsible source view |
-| chart | altair / vega-lite | `mo.ui.altair_chart()` |
-| cartoon | OpenRouter image API | `mo.Html(<img>)` with editable prompt |
-| layout / combo | sanitised HTML snippet | `mo.Html()` |
+| graph / diagram | `mo.mermaid()` | rendered diagram (greyscale init) + collapsible source view |
+| chart | altair / vega-lite | `mo.ui.altair_chart()` with greyscale config merged in |
+| cartoon | OpenRouter image API | greyscale + downscaled JPEG via `mo.image()`; editable prompt |
+| layout / combo | sanitised HTML wrapped in wireframe CSS | `mo.Html()` |
 
 ### OpenRouter integration
 

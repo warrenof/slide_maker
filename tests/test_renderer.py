@@ -38,3 +38,11 @@ def test_preview_returns_renderable_per_type():
 def test_preview_cartoon_with_image():
     out = preview(_opt("cartoon"), image_data="data:image/png;base64,AAAA")
     assert out is not None
+
+
+def test_layout_preview_applies_wireframe_theme():
+    out = preview(_opt("layout", spec='<div style="color:red">hi</div>'))
+    html = out.text
+    assert "grayscale(100%)" in html  # colour neutralised
+    assert "Arial" in html and "Georgia" in html
+    assert "hi" in html               # original content kept
