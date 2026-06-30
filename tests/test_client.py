@@ -24,6 +24,17 @@ def test_extract_json_with_surrounding_prose():
     assert _extract_json(raw) == {"ok": True}
 
 
+def test_extract_unescaped_quote_in_string():
+    # LLMs routinely emit an unescaped quote mid-string, which ends the string
+    # early so json.loads fails with "Expecting ',' delimiter". Repair it.
+    raw = '{"slides": [{"index": 0, "content": "the "best" way to do it"}]}'
+    assert _extract_json(raw) == {"slides": [{"index": 0, "content": 'the "best" way to do it'}]}
+
+
+def test_extract_trailing_comma():
+    assert _extract_json('{"a": 1, "b": 2,}') == {"a": 1, "b": 2}
+
+
 def test_extract_garbage_raises():
     with pytest.raises(json.JSONDecodeError):
         _extract_json("this has no json at all")

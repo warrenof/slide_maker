@@ -16,30 +16,32 @@ Copy `.env.example` to `.env` and set `OPENROUTER_API_KEY` before running.
 
 ## Architecture
 
-The pipeline is a single Marimo reactive app (`app.py`) backed by a pure-Python `src/` library. Marimo cells re-run automatically when their upstream values change. The four-phase wizard uses `mo.stop()` to gate each phase until the user confirms the previous one.
+The pipeline is a single Marimo reactive app (`app.py`) backed by a pure-Python `src/` library. Marimo cells re-run automatically when their upstream values change. Phases are gated by user actions routed through `mo.state` (see reactivity rules) — `mo.stop()` is used only in leaf/display cells, never in cells whose outputs feed downstream.
 
 ### Phase flow
 
 | Phase | What happens |
 |---|---|
-| 0 — Setup | Context, audience, content/format modes. Model overrides in collapsed accordion. |
+| 0 — Setup | Context, audience, content/format modes, model overrides. **Settings are state-backed and only take effect on an explicit "Apply settings" click** (`_phase0_settings_state` + `_phase0_apply_handler`), so editing a dropdown never cascades a regeneration. A "Clear all / New deck" button resets every state setter and bumps a session epoch so Phase 0/upload widgets rebuild fresh. |
 | 1 — Parse | File upload → parser → working slide list in `mo.state` → editable forms with add/delete/reorder controls → user confirms |
-| 1.5 — Rewrite | If content mode ≠ keep: `rewrite_messages()` transforms each slide; original-vs-rewritten shown with accept toggles → `effective_slides` feeds Phase 2/3 (keep mode short-circuits, no call) |
-| 2 — Review | Full deck sent to smart model (critic + audience role) → per-slide suggestions with `mo.ui.array` accept/dismiss toggles |
-| 3 — Enrich | Per slide: 3 diagram options generated in parallel (ThreadPoolExecutor), stored in `mo.state` so a single slide can be **regenerated** (with a steering hint) without re-running the deck → `mo.ui.array` radios/text areas → cartoon images persisted in `mo.state({})` keyed by slide index |
-| 4 — Export | `finalize_briefs()` folds widget values into briefs → `compile_brief()` → `mo.ui.download()` |
-| Save/Load | `finalize_briefs()` → JSON snapshot via `mo.ui.download()`; upload re-seeds the slide/brief/image state (`*_to_dict`/`*_from_dict` in `src/models.py`) |
+| 1.5 — Rewrite | If content mode ≠ keep: `rewrite_messages()` transforms each slide; original-vs-rewritten shown with accept toggles → `effective_slides` feeds Phase 2/3 (keep mode skips the call). Mid-chain cells use conditionals, never `mo.stop` (see reactivity rules). |
+| 2 — Review | Full deck sent to smart model (critic + audience role) → per-slide suggestions with `mo.ui.array` accept/dismiss toggles. "Proceed to enrichment" is state-backed (`_phase2_reviewed_*`). |
+| 3 — Enrich | `_phase3_generate` seeds one **empty** `SlideBrief` per slide (no LLM call); each slide is generated **on demand** via its own "Generate options" button (`_phase3_generate_one`, mirrors `_phase3_regen`) and can be regenerated with a steering hint. Briefs/images live in `mo.state` keyed by slide index. |
+| 4 — Export | `finalize_briefs()` folds widget values into briefs → `compile_brief()` → `mo.download()` |
+| Save/Load | `finalize_briefs()` → JSON snapshot via `mo.download()`; upload re-seeds the slide/brief/image state (`*_to_dict`/`*_from_dict` in `src/models.py`). **Autosave** (`_autosave`) writes the snapshot to disk on every state change via `src/export/autosave.py`; "Restore last autosave" reloads it. |
 
 ### Marimo reactivity rules (important)
 
 - **Never mutate objects across cells.** Downstream cells get the value from the producing cell, not from a cell that mutated it. Phase 3 reads `option_radios.value`, `refined_texts.value`, `cartoon_prompts.value` in Phase 4 instead of mutating `all_briefs`.
 - **Use `mo.ui.array` / `mo.ui.dictionary` for collections of widgets**, not plain Python lists/dicts. Plain containers are not reactive.
 - **`mo.ui.radio.value` returns the selected key string**, not a dict value. Options are passed as a list of strings.
-- **`mo.ui.download()`** — not `mo.download()`.
+- **`mo.download()`** — not `mo.ui.download()` (the latter does not exist in marimo 0.23).
 - **`mo.accordion()`** — not `mo.ui.accordion()`. Accordion lives at the top-level `mo` namespace.
 - **`gap` in `mo.hstack`/`mo.vstack` is a `float` (rem units)**, not a CSS string. Use `gap=1`, not `gap="1rem"`.
 - **Never read `.value` of a widget in the cell that created it.** Marimo raises `RuntimeError` if you access `widget.value` in the same cell that constructed the widget. Create widgets in one cell, read `.value` in a downstream cell.
 - **Editable collections that survive re-runs live in `mo.state`** (slides, briefs, images). A "handler" cell reads the state getter and the widget `.value`s, applies a change, and calls the setter; `mo.state` defaults to `allow_self_loops=False` so the setter doesn't re-trigger the handler. Widgets initialise their `value=` from state so a state change (regenerate / load) re-seeds the UI. `finalize_briefs()` is the single place that folds widget values back into `SlideBrief`s (used by regenerate, export, and save).
+- **CRITICAL — `mo.stop()` only in leaf/display cells.** `mo.stop` removes the defs of *all descendant cells* from program memory (not just the current cell). So a cell whose output variables feed downstream (`confirmed_slides`, `effective_slides`, `review_raw`, `rewrite_toggles`, …) must **never** call `mo.stop` — use plain conditionals and always define the outputs. Only cells with no downstream consumers (status callouts, final displays) may `mo.stop`.
+- **CRITICAL — gate run-buttons through `mo.state`, not `mo.stop`.** `mo.ui.run_button` sets `.value=True` on click then **auto-resets to False**, re-running every cell that references it. If such a cell calls `mo.stop` (or is the sole producer of a downstream var), the reset cycle cancels the work it just scheduled. Pattern used throughout (confirm, proceed, generate, regenerate, clear, restore): a **button-referencing handler cell with no `mo.stop`** that writes `mo.state` only inside `if btn.value:`, a separate value cell that reads the getter, and a separate leaf status cell.
 - **CRITICAL — `return` in `@app.cell` is STRIPPED by Marimo 0.23.** The `cell_factory` extracts the function body up to (not including) the trailing `return` statement. The cell's display output is the **last expression statement** in the extracted body. A `return mo.vstack([...])` as the only/last statement results in a blank cell. Correct pattern:
   ```python
   @app.cell
@@ -57,18 +59,23 @@ The pipeline is a single Marimo reactive app (`app.py`) backed by a pure-Python 
 - `src/llm/prompts.py` — all prompt templates as pure functions returning `list[dict]`: `split_messages`, `rewrite_messages` (Phase 1.5), `review_messages`, `options_messages` (takes optional `steer` for per-slide regenerate)
 - `src/llm/models.py` — default model IDs per phase; `CHAT_MODELS` and `IMAGE_MODELS` for UI dropdowns
 - `src/parsers/{pptx,html,markdown,text}.py` — each exports `parse(data: bytes) -> list[Slide]`
-- `src/diagrams/renderer.py` — dispatches `DiagramOption` to correct renderer; strips `<script>` tags from LLM-generated HTML before calling `mo.Html()`
-- `src/diagrams/mermaid.py` — renders via Marimo's built-in `mo.mermaid()` (raw `<script>` injection does not execute), with a collapsible source view below
+- `src/diagrams/renderer.py` — dispatches `DiagramOption` to correct renderer; strips `<script>` tags from LLM-generated HTML, then wraps layout/combo HTML in the wireframe theme before calling `mo.Html()`
+- `src/diagrams/mermaid.py` — renders via Marimo's built-in `mo.mermaid()` (raw `<script>` injection does not execute), with a collapsible source view below; prepends the wireframe greyscale init directive
+- `src/diagrams/wireframe.py` — **shared "unstyled wireframe" design language** (greyscale ramp, Arial headings / Georgia body) applied to every diagram type so the user compares layout & information architecture, not branding. Pure (no marimo dep): `wrap_html()` (grayscale-filter + font cascade for layout/combo), `themed_mermaid()` (greyscale `%%{init}%%`), `themed_vega()` (greyscale config merge), `STYLE_DIRECTIVE` (Phase 3 prompt), `IMAGE_DIRECTIVE` (cartoon prompt suffix)
+- `src/diagrams/cartoon.py` — `generate()` appends `IMAGE_DIRECTIVE` then `_to_wireframe()` forces greyscale + downscales to ≤1024px + recompresses to JPEG (cuts payload ~10-30× for memory/snapshot/export and cell-output limits); `to_display_src()` decodes the data URI to bytes so `mo.image` hosts a virtual file instead of inlining base64
 - `src/export/markdown.py` — `compile_brief()` turns `list[SlideBrief]` → MD string; embeds cartoon images as base64
+- `src/export/autosave.py` — pure-I/O disk autosave: `default_path()` (env `SLIDEMAKER_AUTOSAVE`, default `slide_project.autosave.json`), `write_snapshot()` (atomic temp-file + `os.replace`), `read_snapshot()`. The `_autosave` cell writes on every state change; "Restore last autosave" reads it back
 
 ### Diagram type rendering
 
+All four renderers apply the shared **greyscale wireframe theme** (`src/diagrams/wireframe.py`) — Arial headings / Georgia body, no colour — so options read as low-fidelity layouts the user can mentally re-brand.
+
 | Type | Renderer | Output |
 |---|---|---|
-| graph / diagram | `mo.mermaid()` | rendered diagram + collapsible source view |
-| chart | altair / vega-lite | `mo.ui.altair_chart()` |
-| cartoon | OpenRouter image API | `mo.Html(<img>)` with editable prompt |
-| layout / combo | sanitised HTML snippet | `mo.Html()` |
+| graph / diagram | `mo.mermaid()` | rendered diagram (greyscale init) + collapsible source view |
+| chart | altair / vega-lite | `mo.ui.altair_chart()` with greyscale config merged in |
+| cartoon | OpenRouter image API | greyscale + downscaled JPEG via `mo.image()`; editable prompt |
+| layout / combo | sanitised HTML wrapped in wireframe CSS | `mo.Html()` |
 
 ### OpenRouter integration
 

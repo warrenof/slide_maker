@@ -5,6 +5,11 @@ import time
 import threading
 import httpx
 
+try:
+    from json_repair import repair_json
+except ImportError:  # optional dependency — JSON repair just becomes a no-op
+    repair_json = None
+
 BASE_URL = "https://openrouter.ai/api/v1"
 TIMEOUT = 120.0
 
@@ -99,17 +104,31 @@ def chat(
 
 
 def _extract_json(raw: str) -> dict:
-    """Parse a model response into a dict, tolerating ```fences``` and surrounding prose."""
+    """Parse a model response into a dict.
+
+    Tolerates ```fences``` and surrounding prose, and — as a last resort — the
+    structurally-broken JSON LLMs routinely emit (unescaped quotes or newlines
+    inside long string values, trailing commas) via json_repair.
+    """
     raw = raw.strip()
     if raw.startswith("```"):
         raw = raw.split("\n", 1)[-1].rsplit("```", 1)[0]
     try:
         return json.loads(raw)
     except json.JSONDecodeError:
-        # Last resort: grab the outermost {...} span and try again
-        start, end = raw.find("{"), raw.rfind("}")
-        if start != -1 and end > start:
-            return json.loads(raw[start:end + 1])
+        pass
+    # Narrow to the outermost {...} span to drop any prose around the object.
+    start, end = raw.find("{"), raw.rfind("}")
+    candidate = raw[start:end + 1] if start != -1 and end > start else raw
+    try:
+        return json.loads(candidate)
+    except json.JSONDecodeError:
+        # Models break JSON deep in a long string (an unescaped quote ends the
+        # string early, so the parser then expects a ','). Repair structurally.
+        if repair_json is not None:
+            repaired = repair_json(candidate, return_objects=True)
+            if isinstance(repaired, dict) and repaired:
+                return repaired
         raise
 
 

@@ -1,0 +1,46 @@
+import json
+import os
+
+from src.export import autosave
+
+
+def test_default_path_env_override(monkeypatch):
+    monkeypatch.delenv(autosave.ENV_VAR, raising=False)
+    assert autosave.default_path() == autosave.DEFAULT_FILENAME
+    monkeypatch.setenv(autosave.ENV_VAR, "/tmp/custom.json")
+    assert autosave.default_path() == "/tmp/custom.json"
+
+
+def test_write_then_read_roundtrip(tmp_path):
+    path = str(tmp_path / "proj.json")
+    snap = {"version": 1, "slides": [{"title": "A"}], "images": {"0": "data:..."}}
+    autosave.write_snapshot(path, snap)
+    assert autosave.read_snapshot(path) == snap
+    # Stored as readable JSON.
+    assert json.loads((tmp_path / "proj.json").read_text())["slides"][0]["title"] == "A"
+
+
+def test_write_is_atomic_overwrite(tmp_path):
+    path = str(tmp_path / "proj.json")
+    autosave.write_snapshot(path, {"n": 1})
+    autosave.write_snapshot(path, {"n": 2})
+    assert autosave.read_snapshot(path) == {"n": 2}
+    # No leftover temp files in the directory.
+    leftovers = [f for f in os.listdir(tmp_path) if f.startswith(".autosave-")]
+    assert leftovers == []
+
+
+def test_read_missing_returns_none(tmp_path):
+    assert autosave.read_snapshot(str(tmp_path / "nope.json")) is None
+
+
+def test_read_invalid_json_returns_none(tmp_path):
+    bad = tmp_path / "bad.json"
+    bad.write_text("{not valid json")
+    assert autosave.read_snapshot(str(bad)) is None
+
+
+def test_write_creates_missing_directory(tmp_path):
+    path = str(tmp_path / "nested" / "dir" / "proj.json")
+    autosave.write_snapshot(path, {"ok": True})
+    assert autosave.read_snapshot(path) == {"ok": True}

@@ -1,14 +1,17 @@
 from __future__ import annotations
 import marimo as mo
+from src.diagrams import wireframe
 
 
 def render(code: str) -> mo.Html:
     """Render a Mermaid code string as a diagram with a collapsible source view.
 
     Uses Marimo's built-in `mo.mermaid()` (scripts injected via raw HTML do not
-    execute, so the previous CDN approach never rendered). Falls back to showing
-    the source only if the diagram itself fails to construct.
+    execute, so the previous CDN approach never rendered). A greyscale init
+    directive is prepended so the diagram matches the shared wireframe look.
+    Falls back to showing the source only if the diagram fails to construct.
     """
+    # Show the author's original code in the source view; theme only the render.
     escaped = code.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
     source_view = mo.Html(
         "<details style='margin-top:0.5rem;'>"
@@ -17,6 +20,6 @@ def render(code: str) -> mo.Html:
         "</details>"
     )
     try:
-        return mo.vstack([mo.mermaid(code), source_view])
+        return mo.vstack([mo.mermaid(wireframe.themed_mermaid(code)), source_view])
     except Exception:
         return source_view
