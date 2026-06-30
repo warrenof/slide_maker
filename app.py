@@ -9,7 +9,6 @@ def _imports():
     import os
     import sys
     import json
-    from concurrent.futures import ThreadPoolExecutor, as_completed
     import marimo as mo
     from dotenv import load_dotenv
 
@@ -24,7 +23,8 @@ def _imports():
     )
     from src.diagrams import renderer as diagram_renderer
     from src.diagrams import cartoon as cartoon_mod
-    from src.export.markdown import compile_brief    # No return needed — all names above are auto-exported via body assignments
+    from src.export.markdown import compile_brief
+    from src.export import autosave    # No return needed — all names above are auto-exported via body assignments
 
     return (
         CHAT_MODELS,
@@ -35,10 +35,9 @@ def _imports():
         PHASE2_REVIEW,
         PHASE3_OPTIONS,
         SlideBrief,
-        ThreadPoolExecutor,
-        as_completed,
         cartoon_mod,
         compile_brief,
+        autosave,
         diagram_renderer,
         format_option_label,
         get_option_spec,
@@ -79,14 +78,57 @@ def _phase0_key_status(mo, os):
 
 
 @app.cell
+def _session_epoch_state(mo):
+    # Bumped by "Clear all" so Phase 0 / upload widgets rebuild fresh (empty).
+    get_epoch, set_epoch = mo.state(0)
+    return get_epoch, set_epoch
+
+
+@app.cell
+def _clear_all(mo):
+    clear_all_btn = mo.ui.run_button(label="🗑 Clear all / New deck", kind="danger")
+    clear_all_btn
+    return (clear_all_btn,)
+
+
+@app.cell
+def _clear_all_handler(
+    SETTINGS_DEFAULTS,
+    clear_all_btn,
+    set_briefs,
+    set_confirmed,
+    set_epoch,
+    set_images,
+    set_reviewed,
+    set_seed_sig,
+    set_settings,
+    set_slides,
+):
+    # Button-referencing handler (no mo.stop): full reset only on an actual click.
+    if clear_all_btn.value:
+        set_slides([])
+        set_seed_sig(None)
+        set_briefs([])
+        set_images({})
+        set_confirmed([])
+        set_reviewed([])
+        set_settings(dict(SETTINGS_DEFAULTS))
+        set_epoch(lambda v: v + 1)  # rebuild Phase 0 / upload widgets fresh
+    return
+
+
+@app.cell
 def _phase0_controls(
     CHAT_MODELS,
     IMAGE_GEN,
     IMAGE_MODELS,
     PHASE2_REVIEW,
     PHASE3_OPTIONS,
+    get_epoch,
     mo,
 ):
+    get_epoch()  # depend on the session epoch so "Clear all" rebuilds these widgets
+
     context_input = mo.ui.text_area(
         label="Deck context (who, what, why)",
         placeholder="e.g. A 10-slide pitch for Series A investors explaining our B2B SaaS product",
@@ -147,22 +189,101 @@ def _phase0_controls(
 
 
 @app.cell
-def _phase0_values(
+def _phase0_apply(mo):
+    apply_settings_btn = mo.ui.run_button(label="✓ Apply settings")
+    apply_settings_btn
+    return (apply_settings_btn,)
+
+
+@app.cell
+def _phase0_dirty(
+    content_mode_input,
+    context_input,
+    format_mode_input,
+    get_settings,
+    image_model_input,
+    mo,
+    options_model_input,
+    review_model_input,
+    target_input,
+):
+    # Compare the live widgets to the applied settings so the user knows when a
+    # change hasn't taken effect yet (nothing downstream re-runs until Apply).
+    _applied = get_settings()
+    _current = {
+        "context": context_input.value or "",
+        "target": target_input.value,
+        "content_mode": content_mode_input.value,
+        "format_mode": format_mode_input.value,
+        "review_model": review_model_input.value,
+        "options_model": options_model_input.value,
+        "image_model": image_model_input.value,
+    }
+    (
+        mo.callout(
+            mo.md("⚠️ Unsaved setting changes — click **Apply settings** to use them."),
+            kind="warn",
+        )
+        if _current != _applied
+        else mo.md("")
+    )
+
+
+@app.cell
+def _phase0_settings_state(IMAGE_GEN, PHASE2_REVIEW, PHASE3_OPTIONS, mo):
+    # Settings live in state and only change on an explicit "Apply settings" click,
+    # so editing a dropdown can't cascade a full deck regeneration / OpenRouter
+    # calls. Defaults are seeded so the pipeline works before the first click.
+    SETTINGS_DEFAULTS = {
+        "context": "",
+        "target": "generalists",
+        "content_mode": "keep",
+        "format_mode": "Quick Read",
+        "review_model": PHASE2_REVIEW,
+        "options_model": PHASE3_OPTIONS,
+        "image_model": IMAGE_GEN,
+    }
+    get_settings, set_settings = mo.state(dict(SETTINGS_DEFAULTS))
+    return SETTINGS_DEFAULTS, get_settings, set_settings
+
+
+@app.cell
+def _phase0_apply_handler(
+    apply_settings_btn,
     content_mode_input,
     context_input,
     format_mode_input,
     image_model_input,
     options_model_input,
     review_model_input,
+    set_settings,
     target_input,
 ):
-    ctx = context_input.value or "General presentation"
-    target = target_input.value
-    content_mode = content_mode_input.value
-    format_mode = format_mode_input.value
-    review_model = review_model_input.value
-    options_model = options_model_input.value
-    image_model = image_model_input.value
+    # Button-referencing handler (no mo.stop): folds widget values into settings
+    # state only on click, so the auto-reset is a harmless no-op.
+    if apply_settings_btn.value:
+        set_settings({
+            "context": context_input.value or "",
+            "target": target_input.value,
+            "content_mode": content_mode_input.value,
+            "format_mode": format_mode_input.value,
+            "review_model": review_model_input.value,
+            "options_model": options_model_input.value,
+            "image_model": image_model_input.value,
+        })
+    return
+
+
+@app.cell
+def _phase0_values(get_settings):
+    _s = get_settings()
+    ctx = _s["context"] or "General presentation"
+    target = _s["target"]
+    content_mode = _s["content_mode"]
+    format_mode = _s["format_mode"]
+    review_model = _s["review_model"]
+    options_model = _s["options_model"]
+    image_model = _s["image_model"]
     return (
         content_mode,
         ctx,
@@ -204,7 +325,9 @@ def _sample_deck():
 
 
 @app.cell
-def _phase1_upload(mo):
+def _phase1_upload(get_epoch, mo):
+    get_epoch()  # rebuild a fresh (empty) upload widget when "Clear all" is clicked
+
     file_upload = mo.ui.file(
         filetypes=[".pptx", ".html", ".htm", ".md", ".txt"],
         label="Upload your slide deck or outline",
@@ -728,48 +851,18 @@ def _phase3_briefs_state(mo):
 
 
 @app.cell
-def _phase3_generate(
-    SlideBrief,
-    ThreadPoolExecutor,
-    as_completed,
-    content_mode,
-    ctx,
-    format_mode,
-    llm_client,
-    llm_prompts,
-    mo,
-    options_model,
-    opts_from_raw,
-    reviewed_slides: list,
-    set_briefs,
-    target,
-):
+def _phase3_generate(SlideBrief, get_briefs, reviewed_slides: list, set_briefs):
+    # Per-slide generation: seed one empty-option brief per reviewed slide — no
+    # LLM call here. Each slide is generated on demand via its own button, which
+    # keeps API spend and cell-output size proportional to what the user asks for.
+    # Only seed when the brief set doesn't match the current slides, so we never
+    # clobber already-generated options or a loaded project.
     gen_error: str = ""
-
-    mo.stop(not reviewed_slides)
-
-    def _generate_for_slide(slide):
-        msgs = llm_prompts.options_messages(slide, ctx, target, content_mode, format_mode)
-        raw = llm_client.chat_json(msgs, options_model)
-        return slide, opts_from_raw(raw.get("options", []))
-
-    with mo.status.spinner(f"Generating diagram options for {len(reviewed_slides)} slides (in parallel)…"):
-        try:
-            with ThreadPoolExecutor(max_workers=6) as _ex:
-                _futures = {_ex.submit(_generate_for_slide, s): s for s in reviewed_slides}
-                _results: dict = {}
-                for _f in as_completed(_futures):
-                    try:
-                        _slide, _opts = _f.result()
-                        _results[_slide.index] = (_slide, _opts)
-                    except Exception as _e:
-                        _s = _futures[_f]
-                        _results[_s.index] = (_s, [])
-            _briefs = [SlideBrief(slide=_results[_idx][0], options=_results[_idx][1])
-                       for _idx in sorted(_results)]
-            set_briefs(_briefs)
-        except Exception as _e:
-            gen_error = f"{type(_e).__name__}: {_e}"
+    if reviewed_slides:
+        _have = [b.slide.index for b in get_briefs()]
+        _want = [s.index for s in reviewed_slides]
+        if _have != _want:
+            set_briefs([SlideBrief(slide=_s, options=[]) for _s in reviewed_slides])
     return (gen_error,)
 
 
@@ -797,6 +890,7 @@ def _phase3_widgets(
     spec_editors = mo.ui.array([])
     steer_texts = mo.ui.array([])
     regen_btns = mo.ui.array([])
+    generate_opt_btns = mo.ui.array([])
 
     mo.stop(not all_briefs and not gen_error)
 
@@ -876,9 +970,15 @@ def _phase3_widgets(
         mo.ui.run_button(label="↻ Regenerate options")
         for _ in all_briefs
     ])
+
+    generate_opt_btns = mo.ui.array([
+        mo.ui.run_button(label="✨ Generate options")
+        for _ in all_briefs
+    ])
     return (
         cartoon_prompts,
         generate_image_btns,
+        generate_opt_btns,
         label_lists,
         option_radios,
         refined_texts,
@@ -999,6 +1099,62 @@ def _phase3_regen(
 
 
 @app.cell
+def _phase3_generate_one(
+    cartoon_prompts,
+    content_mode,
+    ctx,
+    finalize_briefs,
+    format_mode,
+    generate_opt_btns,
+    get_briefs,
+    get_images,
+    label_lists: list,
+    llm_client,
+    llm_prompts,
+    mo,
+    option_radios,
+    options_model,
+    opts_from_raw,
+    refined_texts,
+    set_briefs,
+    spec_editors,
+    steer_texts,
+    target,
+):
+    import dataclasses as _dc
+
+    _briefs = get_briefs()
+    mo.stop(not _briefs)
+
+    # Generate options for the first slide whose "Generate options" button was clicked.
+    _idx = next((i for i, b in enumerate(generate_opt_btns) if b.value), None)
+    mo.stop(_idx is None)
+
+    _slide = _briefs[_idx].slide
+    _steer = steer_texts.value[_idx] if _idx < len(steer_texts.value) else ""
+    _err = ""
+    with mo.status.spinner(f"Generating options for slide {_slide.index + 1}…"):
+        try:
+            _raw = llm_client.chat_json(
+                llm_prompts.options_messages(_slide, ctx, target, content_mode, format_mode, steer=_steer),
+                options_model,
+            )
+            # Fold current widget state so other slides' selections survive.
+            _folded = finalize_briefs(_briefs, label_lists, option_radios, refined_texts,
+                                      cartoon_prompts, spec_editors, get_images())
+            _folded[_idx] = _dc.replace(
+                _folded[_idx], options=opts_from_raw(_raw.get("options", [])),
+                selected_index=None, refined_description="",
+            )
+            set_briefs(_folded)
+        except Exception as _e:
+            _err = f"{type(_e).__name__}: {_e}"
+
+    mo.callout(mo.md(f"**Generation failed:** {_err}"), kind="danger") if _err else mo.Html("")
+    return
+
+
+@app.cell
 def _phase3_panels(
     all_briefs,
     cartoon_mod,
@@ -1006,6 +1162,7 @@ def _phase3_panels(
     diagram_renderer,
     format_option_label,
     generate_image_btns,
+    generate_opt_btns,
     get_images,
     label_lists: list,
     mo,
@@ -1021,30 +1178,41 @@ def _phase3_panels(
     _images = get_images()
 
     _panels = []
+    _done = 0
     for _i, _brief in enumerate(all_briefs):
         _s = _brief.slide
         _opts = _brief.options
         _labels = label_lists[_i]
+        _header_md = mo.md(f"**Content:** {_s.content[:300]}{'…' if len(_s.content) > 300 else ''}")
 
-        if _opts:
-            _opt_cards = []
-            for _j, _opt in enumerate(_opts):
-                # Cartoon prompt is edited in the dedicated section below — don't
-                # show a second editor here (single source of truth).
-                if _opt.type.lower() == "cartoon":
-                    _editor = mo.md("_Edit the image prompt in the **Cartoon image prompt** box below._")
-                else:
-                    _editor = mo.accordion({"✏ Edit spec": spec_editors[_i][_j]})
-                _opt_cards.append(
-                    mo.vstack([
-                        mo.md(f"**{format_option_label(_opt)}**"),
-                        mo.md(_opt.description),
-                        diagram_renderer.preview(_opt),
-                        _editor,
-                    ])
-                )
-        else:
-            _opt_cards = [mo.callout(mo.md("No options generated for this slide."), kind="warn")]
+        if not _opts:
+            # Not generated yet — show only the (optionally steered) generate button.
+            _panel_content = mo.vstack([
+                _header_md,
+                mo.callout(mo.md("Generate 3 diagram options for this slide when ready."), kind="info"),
+                steer_texts[_i],
+                generate_opt_btns[_i],
+            ])
+            _panels.append(mo.accordion({f"Slide {_s.index + 1}: {_s.title}": _panel_content}))
+            continue
+
+        _done += 1
+        _opt_cards = []
+        for _j, _opt in enumerate(_opts):
+            # Cartoon prompt is edited in the dedicated section below — don't
+            # show a second editor here (single source of truth).
+            if _opt.type.lower() == "cartoon":
+                _editor = mo.md("_Edit the image prompt in the **Cartoon image prompt** box below._")
+            else:
+                _editor = mo.accordion({"✏ Edit spec": spec_editors[_i][_j]})
+            _opt_cards.append(
+                mo.vstack([
+                    mo.md(f"**{format_option_label(_opt)}**"),
+                    mo.md(_opt.description),
+                    diagram_renderer.preview(_opt),
+                    _editor,
+                ])
+            )
 
         _selected_label = option_radios[_i].value or (_labels[0] if _labels else "")
         _selected_opt = next((o for o in _opts if format_option_label(o) == _selected_label), None)
@@ -1075,7 +1243,7 @@ def _phase3_panels(
         })
 
         _panel_content = mo.vstack([
-            mo.md(f"**Content:** {_s.content[:300]}{'…' if len(_s.content) > 300 else ''}"),
+            _header_md,
             mo.hstack(_opt_cards, gap=1, wrap=True),
             option_radios[_i],
             refined_texts[_i],
@@ -1088,7 +1256,10 @@ def _phase3_panels(
         }))
 
     mo.vstack([
-        mo.md(f"**{len(all_briefs)} slides ready** — select an approach for each, refine the brief, then export."),
+        mo.md(
+            f"**{_done} of {len(all_briefs)} slides generated** — open a slide and press "
+            "**Generate options**, then select an approach and export."
+        ),
         *_panels,
     ])
     return
@@ -1297,6 +1468,87 @@ def _load_apply(mo, project_upload, set_briefs, set_images, set_slides):
         )
     except Exception as _e:
         _out = mo.callout(mo.md(f"**Load failed:** {type(_e).__name__}: {_e}"), kind="danger")
+    _out
+    return
+
+
+@app.cell
+def _autosave(autosave, get_briefs, get_images, get_settings, get_slides, mo):
+    import time as _time
+    from src.models import brief_to_dict as _brief_to_dict, slide_to_dict as _slide_to_dict
+
+    # Incremental autosave: re-runs whenever project STATE changes (not on every
+    # keystroke — it reads state getters, not live widgets). Generated options
+    # and images are committed to state, so the irreplaceable work is captured.
+    _briefs = get_briefs()
+    if _briefs:
+        _slides_dump = [_slide_to_dict(b.slide) for b in _briefs]
+        _briefs_dump = [_brief_to_dict(b) for b in _briefs]
+    else:
+        _slides_dump = list(get_slides())  # Phase 1 working list (dicts)
+        _briefs_dump = []
+
+    if not _slides_dump and not _briefs_dump:
+        _out = mo.md("_Autosave will start once you have slides._")
+    else:
+        _s = get_settings()
+        _snap = {
+            "version": 1,
+            "settings": {
+                "context": _s.get("context", ""), "target": _s.get("target", ""),
+                "content_mode": _s.get("content_mode", ""), "format_mode": _s.get("format_mode", ""),
+            },
+            "slides": _slides_dump,
+            "briefs": _briefs_dump,
+            "images": get_images(),
+        }
+        try:
+            _path = autosave.default_path()
+            autosave.write_snapshot(_path, _snap)
+            _out = mo.callout(
+                mo.md(f"💾 Autosaved {_time.strftime('%H:%M:%S')} → `{_path}`"), kind="success"
+            )
+        except Exception as _e:
+            _out = mo.callout(mo.md(f"**Autosave failed:** {type(_e).__name__}: {_e}"), kind="warn")
+    _out
+    return
+
+
+@app.cell
+def _autosave_restore_btn(autosave, mo):
+    restore_btn = mo.ui.run_button(label="♻ Restore last autosave")
+    mo.vstack([
+        mo.md(f"Recover the most recent autosave (`{autosave.default_path()}`) after a crash:"),
+        restore_btn,
+    ])
+    return (restore_btn,)
+
+
+@app.cell
+def _autosave_restore(autosave, mo, restore_btn, set_briefs, set_images, set_slides):
+    _out = mo.md("")
+    if restore_btn.value:
+        from src.models import brief_from_dict as _brief_from_dict
+
+        _snap = autosave.read_snapshot(autosave.default_path())
+        if not _snap:
+            _out = mo.callout(mo.md("No autosave file found to restore."), kind="warn")
+        else:
+            try:
+                _slides = _snap.get("slides", [])
+                set_slides([
+                    {"title": s.get("title", ""), "content": s.get("content", ""),
+                     "notes": s.get("notes", ""), "source_format": s.get("source_format", "")}
+                    for s in _slides
+                ])
+                set_briefs([_brief_from_dict(b) for b in _snap.get("briefs", [])])
+                _imgs = _snap.get("images", {}) or {}
+                set_images({int(k): v for k, v in _imgs.items()})
+                _out = mo.callout(
+                    mo.md(f"✅ Restored autosave — **{len(_slides)} slides**."), kind="success"
+                )
+            except Exception as _e:
+                _out = mo.callout(mo.md(f"**Restore failed:** {type(_e).__name__}: {_e}"), kind="danger")
     _out
     return
 
