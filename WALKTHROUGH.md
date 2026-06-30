@@ -1,6 +1,6 @@
 ## Slide Enrichment Pipeline
 
-A four-phase pipeline that takes raw slide decks in any format and produces AI-generated diagram options per slide. The result is a structured brief that any designer or AI tool can execute directly.
+A guided pipeline that takes raw slide decks in any format and produces AI-generated diagram options per slide. The result is a structured brief that any designer or AI tool can execute directly.
 
 The tool handles parsing, flow review, visual option generation, and export. It is built for technical users who produce slide decks regularly and want to improve quality without rebuilding from scratch. It connects to any LLM and image model available on OpenRouter.
 
@@ -26,11 +26,15 @@ The review model reads your whole deck and evaluates it simultaneously as an exp
 
 Each per-slide suggestion comes with a priority rating of high, medium or low. You can accept or dismiss each one individually. Accepted suggestions are added to slide notes and used by the enrichment model in Phase 3 to produce more targeted options. Dismissing a suggestion has no effect on the output — it is just filtered from the notes.
 
+When the review judges a slide overloaded it flags it for splitting, and a "Split into two" toggle appears beside that suggestion. Turn it on and, when you proceed, the model divides that slide into two coherent slides, redistributing the content without inventing facts. The deck is re-numbered automatically and both new slides flow into Phase 3 with their own option sets.
+
 ## Phase 3 — Enrichment
 
-For each slide three diagram options are generated in parallel using a ThreadPoolExecutor. Available types are graph, chart, diagram, cartoon, layout and combo. Each option includes a live preview rendered directly in the app, a plain-language description explaining why this approach fits the slide content, and an editable spec field where you can refine the code before export.
+Enrichment is per slide and on demand. Each slide starts empty; open it and press Generate options to produce three approaches for that slide alone. This keeps cost and load proportional to what you actually need, and avoids waiting for the whole deck before you can review anything. Available types are graph, chart, diagram, cartoon, layout and combo. Each option includes a live preview rendered directly in the app, a plain-language description explaining why this approach fits the slide content, and an editable spec field where you can refine the code before export.
 
-The cartoon type calls an AI image model and includes an editable image generation prompt. All three options are generated at the same time so enrichment takes roughly the time of a single LLM call rather than three sequential ones regardless of deck size. If generation fails for a slide the other slides are unaffected.
+Every option is rendered as a greyscale wireframe — Arial headings, Georgia body, no colour — and framed to your chosen slide ratio. The point is to compare layout and information architecture, not styling, so you can picture your own brand applied on top. The cartoon type calls an AI image model and includes an editable image generation prompt; generated images are forced to greyscale and downscaled so the project stays light.
+
+You have fine-grained control here. Override the options model and image model per slide if one slide needs a more capable model than the rest. Regenerate a whole slide with an optional steering hint such as "use a timeline". Or change a single option's type — switch a diagram to a cartoon, say — and regenerate just that one option while leaving the other two untouched.
 
 ## Editing and Refining Options
 
@@ -40,7 +44,7 @@ The refined brief text area below the option selector is also editable. Use it t
 
 ## Phase 4 — Export
 
-When you have selected an approach for each slide and edited any specs that need refining, press Generate Brief. The export compiles all slides into a single Markdown file. Each slide section contains the selected diagram type, the refined description, and the complete spec or image prompt. Cartoon images that have been generated in the session are embedded as base64 data so the brief is fully self-contained.
+When you have selected an approach for each slide and edited any specs that need refining, press Generate Brief. The export compiles all slides into a single Markdown build spec containing only the final requirements: for each slide, the final content, the one chosen visual with its complete spec — Mermaid code, layout HTML, or for charts the Vega-lite spec plus a rendered data table — and the refined description. Rejected options and superseded content are deliberately left out so the model or designer you hand it to is not confused by alternatives. Cartoon images generated in the session are embedded as base64 data so the brief is fully self-contained, and the file is named after your project.
 
 The output format is designed to be pasted directly into a prompt for an AI design tool, sent to a human designer as a one-page brief, or committed to a repository as the source of truth for the deck.
 
@@ -54,20 +58,22 @@ Audience matters equally. For expert technical audiences graph and diagram types
 
 Run the flow review even if you do not intend to accept any suggestions. The audience fit score gives useful signal about whether your slide density and vocabulary level are calibrated correctly before you commit to enrichment.
 
-For large decks, set the options model to a faster and cheaper model for a first pass — gpt-4o-mini or a Llama model — and switch to a higher-quality model only for slides that need more sophisticated options. You can re-run enrichment for individual slides by returning to Phase 3 after changing the model in the accordion.
+For large decks, generate the slides that matter first rather than the whole deck — enrichment is per slide and on demand, so you only pay for what you use. Set a fast, cheap default options model for the bulk of the deck, then override the model on the handful of slides that need a more sophisticated option using the per-slide model dropdown. Changing a model takes effect the next time you generate or regenerate that slide.
+
+Remember that settings only apply when you press Apply settings — change the audience, ratio, or default models freely, then apply once. Give the project a name in setup so your autosave and exported brief are easy to find again.
 
 The spec editor supports plain editing only — there is no live syntax validation for Mermaid or Vega-lite. If a preview fails to render, check for unclosed quotes, missing commas in JSON, or invalid Mermaid node names containing spaces.
 
 ## Known Limitations
 
-Cartoon image generation takes 15 to 30 seconds per image and requires an image-capable model. The Mermaid CDN is blocked in some corporate environments with strict content security policies — a plain-text spec fallback is shown automatically when this happens. Language models occasionally produce malformed JSON for complex Vega-lite specs; the app retries automatically, but if generation fails consistently for a slide, switching to a simpler diagram type resolves it in most cases.
+Cartoon image generation takes 15 to 30 seconds per image and requires an image-capable model (the default is a Gemini image model). Diagrams render through Marimo's built-in Mermaid support, with a collapsible source view as a fallback if a diagram fails to construct. Language models occasionally produce malformed JSON for complex Vega-lite specs; the app repairs and retries automatically, but if generation fails consistently for a slide, switching to a simpler diagram type resolves it in most cases.
 
-The app does not save state between sessions. If you close the browser tab, all selections and generated images are lost. Export before closing. The session also resets if the Marimo server is restarted. Model availability and rate limits depend on your OpenRouter account balance.
+Your work autosaves to disk on every change and can be recovered with Restore last autosave, so a crashed tab or a restarted Marimo server no longer means losing everything — though exporting the brief or saving the project file is still the durable record. Model availability and rate limits depend on your OpenRouter account balance.
 
 ## Next Steps — Try Your Own Deck
 
 You have seen the full pipeline on a walkthrough deck designed to show each phase. Now try it with real content. Upload a deck you are actively working on, or write a rough outline in a plain text file and upload that — the model will split it into slides automatically.
 
-Try changing the target audience setting to see how suggestions shift. Switch between content modes — keep, amend and rewrite — to control how aggressively the AI reworks your wording. Experiment with different models in the advanced accordion to find the best quality-to-cost trade-off for your workflow.
+Try changing the target audience setting to see how suggestions shift. Switch between content modes — keep, amend and rewrite — to control how aggressively the AI reworks your wording. Pick different models from the live OpenRouter catalogue, per stage or per slide, to find the best quality-to-cost trade-off for your workflow.
 
-When you find a combination that works well, note the model names — you can set them as defaults in src/llm/models.py so they become your personal starting point for every session.
+When you find a combination that works well, note the model names — you can set them as defaults in src/llm/models.py so they pre-select the dropdowns at the start of every session.
