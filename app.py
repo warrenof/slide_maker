@@ -1236,6 +1236,7 @@ def _phase3_regen(
     refined_texts,
     regen_btns,
     set_briefs,
+    set_last_gen,
     slide_img_models,
     slide_opt_models,
     spec_editors,
@@ -1273,6 +1274,7 @@ def _phase3_regen(
                 selected_index=None, refined_description="",
             )
             set_briefs(_folded)
+            set_last_gen(_idx)
         except Exception as _e:
             _err = f"{type(_e).__name__}: {_e}"
 
@@ -1300,6 +1302,7 @@ def _phase3_generate_one(
     opts_from_raw,
     refined_texts,
     set_briefs,
+    set_last_gen,
     slide_img_models,
     slide_opt_models,
     spec_editors,
@@ -1337,6 +1340,7 @@ def _phase3_generate_one(
                 selected_index=None, refined_description="",
             )
             set_briefs(_folded)
+            set_last_gen(_idx)
         except Exception as _e:
             _err = f"{type(_e).__name__}: {_e}"
 
@@ -1365,6 +1369,7 @@ def _phase3_regen_option(
     opts_from_raw,
     refined_texts,
     set_briefs,
+    set_last_gen,
     slide_img_models,
     slide_opt_models,
     spec_editors,
@@ -1410,6 +1415,7 @@ def _phase3_regen_option(
             _new_opts[_j] = _gen[0]
             _folded[_i] = _dc.replace(_folded[_i], options=_new_opts)
             set_briefs(_folded)
+            set_last_gen(_i)
         except Exception as _e:
             _err = f"{type(_e).__name__}: {_e}"
 
@@ -1428,6 +1434,7 @@ def _phase3_panels(
     generate_image_btns,
     generate_opt_btns,
     get_images,
+    get_last_gen,
     label_lists: list,
     mo,
     opt_regen_btns,
@@ -1444,53 +1451,51 @@ def _phase3_panels(
     mo.stop(not all_briefs)
 
     _images = get_images()
+    _last = get_last_gen()
+    _total = len(all_briefs)
 
-    _panels = []
-    _done = 0
-    for _i, _brief in enumerate(all_briefs):
+    def _build_body(_i, _brief):
         _s = _brief.slide
         _opts = _brief.options
         _labels = label_lists[_i]
         _header_md = mo.md(f"**Content:** {_s.content[:300]}{'…' if len(_s.content) > 300 else ''}")
 
         if not _opts:
-            # Not generated yet — show the model picker + (optionally steered) generate button.
-            _panel_content = mo.vstack([
+            return mo.vstack([
                 _header_md,
-                mo.callout(mo.md("Generate 3 diagram options for this slide when ready."), kind="info"),
+                mo.callout(mo.md("Press **Generate options** for three approaches."), kind="info"),
                 slide_opt_models[_i],
                 steer_texts[_i],
                 generate_opt_btns[_i],
             ])
-            _panels.append(mo.accordion({f"Slide {_s.index + 1}: {_s.title}": _panel_content}))
-            continue
 
-        _done += 1
-        _opt_cards = []
+        # Each option in its own tab so it can be reviewed at a comfortable size.
+        _keys, _tabs = [], {}
         for _j, _opt in enumerate(_opts):
-            # Cartoon prompt is edited in the dedicated section below — don't
-            # show a second editor here (single source of truth).
             if _opt.type.lower() == "cartoon":
                 _editor = mo.md("_Edit the image prompt in the **Cartoon image prompt** box below._")
             else:
                 _editor = mo.accordion({"✏ Edit spec": spec_editors[_i][_j]})
-            _opt_cards.append(
-                mo.vstack([
-                    mo.md(f"**{format_option_label(_opt)}**"),
-                    mo.md(_opt.description),
-                    diagram_renderer.preview(_opt, ratio=aspect_ratio),
-                    _editor,
-                    mo.accordion({"🔄 Change type & regenerate this option": mo.vstack([
-                        opt_type_selectors[_i][_j],
-                        opt_regen_btns[_i][_j],
-                    ])}),
-                ])
-            )
+            _k = format_option_label(_opt)
+            if _k in _tabs:  # keep tab keys unique
+                _k = f"{_k} ({_j + 1})"
+            _keys.append(_k)
+            _tabs[_k] = mo.vstack([
+                mo.md(_opt.description),
+                diagram_renderer.preview(_opt, ratio=aspect_ratio),
+                _editor,
+                mo.accordion({"🔄 Change type & regenerate this option": mo.vstack([
+                    opt_type_selectors[_i][_j],
+                    opt_regen_btns[_i][_j],
+                ])}),
+            ])
 
         _selected_label = option_radios[_i].value or (_labels[0] if _labels else "")
         _selected_opt = next((o for o in _opts if format_option_label(o) == _selected_label), None)
-        _is_cartoon = _selected_opt and _selected_opt.type.lower() == "cartoon"
+        _sel_idx = _opts.index(_selected_opt) if _selected_opt in _opts else 0
+        _opt_tabs = mo.ui.tabs(_tabs, value=_keys[_sel_idx] if _keys else None)
 
+        _is_cartoon = _selected_opt and _selected_opt.type.lower() == "cartoon"
         if _is_cartoon:
             _img = _images.get(_s.index, "")
             # Pass raw bytes (not the data URI) so marimo hosts it as a virtual
@@ -1510,31 +1515,58 @@ def _phase3_panels(
             _cartoon_section = mo.Html("")
 
         _regen_section = mo.accordion({
-            "↻ Not happy? Regenerate this slide's options": mo.vstack([
+            "↻ Regenerate this slide's options": mo.vstack([
                 slide_opt_models[_i],
                 steer_texts[_i],
                 regen_btns[_i],
             ])
         })
 
-        _panel_content = mo.vstack([
+        return mo.vstack([
             _header_md,
-            mo.hstack(_opt_cards, gap=1, wrap=True),
+            _opt_tabs,
+            mo.md("**Selected approach (exported):**"),
             option_radios[_i],
             refined_texts[_i],
             _cartoon_section,
             _regen_section,
         ])
 
-        _panels.append(mo.accordion({
-            f"Slide {_s.index + 1}: {_s.title}": _panel_content
-        }))
+    def _status(_i, _brief):
+        if not _brief.options:
+            return "○ not generated"
+        _sel = option_radios[_i].value
+        return f"✓ {_sel}" if _sel else "● pick an approach"
+
+    _done = sum(1 for _b in all_briefs if _b.options)
+    _panels = []
+    for _i, _brief in enumerate(all_briefs):
+        _s = _brief.slide
+        _title = f"Slide {_i + 1} / {_total} — {_s.title}  ·  {_status(_i, _brief)}"
+        _body = _build_body(_i, _brief)
+        # Auto-expand + highlight the just-generated slide so it isn't missed
+        # (marimo has no scroll API; the banner above names it).
+        if _i == _last and _brief.options:
+            _panels.append(mo.callout(
+                mo.vstack([mo.md(f"### ✨ {_title}  _(just generated)_"), _body]),
+                kind="success",
+            ))
+        else:
+            _panels.append(mo.accordion({_title: _body}))
+        _panels.append(mo.md("---"))  # clear break between slides
+
+    _banner = (
+        mo.callout(mo.md(f"✨ **Slide {_last + 1} just generated** — expanded below."), kind="success")
+        if (_last is not None and 0 <= _last < _total and all_briefs[_last].options)
+        else mo.Html("")
+    )
 
     mo.vstack([
         mo.md(
-            f"**{_done} of {len(all_briefs)} slides generated** — open a slide and press "
-            "**Generate options**, then select an approach and export."
+            f"**{_done} of {_total} slides generated** — open a slide, generate options, "
+            "pick an approach, then export."
         ),
+        _banner,
         *_panels,
     ])
     return
@@ -1546,6 +1578,14 @@ def _phase3_image_state(mo):
     # so generating a second cartoon doesn't wipe the first. Read via get_images().
     get_images, set_images = mo.state({})
     return get_images, set_images
+
+
+@app.cell
+def _phase3_lastgen_state(mo):
+    # Index of the slide whose options were generated/regenerated most recently,
+    # so the panels cell can expand + highlight it ("don't miss it happening").
+    get_last_gen, set_last_gen = mo.state(None)
+    return get_last_gen, set_last_gen
 
 
 @app.cell
