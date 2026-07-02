@@ -1,4 +1,19 @@
-# Slide Enrichment Pipeline
+![An AI Design Guru following the Gestalt Principles of Design to Make a Slide](src/design_guru.png)
+
+#Slide Maker
+---
+For Data Science, Product Management and other stake-holder orientated fields, slides are a key tool in communicating complex ideas, clarifying value and aligning on solutions. However, though AI is powerful, the tooling to make these slides feels immature.
+
+Tools like Claude Design tend to choose the same layouts and styles for every slide and does not allow for quick simple iterations with various options in view.
+Slide Maker is designed to give a more intuitive slide-making interface, it fits between Slide-Writing (writing the key flows and ideas) and Slide-Design (making the final visuals).
+The overall process is:
+- Write out your slide deck in some way, i.e. chat with an LLM to get the content clear
+- Upload in some format to Slide Maker and iterate more naturally
+- Provide the output to Claude Design, Marvel, Slides.com or any other automated tool
+- Get a more refined output
+---
+
+## Slide Enrichment Pipeline
 
 Upload a slide deck or outline and get AI-generated diagram options per slide — producing a structured brief ready for any slide maker or designer.
 
