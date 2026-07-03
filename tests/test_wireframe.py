@@ -62,3 +62,21 @@ def test_wrap_html_frames_to_ratio():
 def test_ratio_directive_mentions_landscape():
     d = wf.ratio_directive("16:9")
     assert "16:9" in d and "LANDSCAPE" in d.upper()
+
+
+def test_themed_plotly_enforces_greyscale_and_size():
+    fig = {"data": [{"type": "bar", "x": ["a", "b"], "y": [1, 2]}],
+           "layout": {"title": "My Chart", "barmode": "group"}}
+    out = wf.themed_plotly(fig, "16:9")
+    lay = out["layout"]
+    assert lay["paper_bgcolor"] == wf.PAPER and lay["plot_bgcolor"] == wf.PAPER
+    assert lay["colorway"] == wf.CATEGORY_GREYS
+    assert (lay["width"], lay["height"]) == wf.chart_size("16:9")
+    assert lay["barmode"] == "group"                    # semantic layout preserved
+    assert lay["title"]["font"]["family"] == wf.HEADING_FONT
+    assert out["data"][0]["y"] == [1, 2]                 # data untouched
+
+
+def test_themed_plotly_string_title_normalised():
+    out = wf.themed_plotly({"layout": {"title": "T"}})
+    assert out["layout"]["title"]["text"] == "T"

@@ -2,21 +2,13 @@ from __future__ import annotations
 import base64
 import binascii
 import io
-import marimo as mo
 from src.llm import client as llm_client
 from src.diagrams import wireframe
 
-# Cap the stored image so a deck of cartoons stays small in memory, in the saved
+# Cap the stored image so a deck of images stays small in memory, in the saved
 # JSON snapshot, and in the exported brief — and to limit generation/transfer cost.
 _MAX_DIM = 1024       # longest side, px
 _JPEG_QUALITY = 80
-
-
-def render_image(image_data: str) -> mo.Html:
-    """Render a base64 data URI or URL as an <img> tag."""
-    return mo.Html(
-        f'<img src="{image_data}" style="max-width:100%;border-radius:8px;" />'
-    )
 
 
 def to_display_src(image_data: str) -> bytes | str:

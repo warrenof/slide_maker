@@ -14,39 +14,31 @@ The result is decks that are inconsistent in quality, mismatched to their audien
 
 Consultants turn rough client notes into structured briefs before handing off to design. Product managers communicate roadmaps and strategy to mixed audiences of engineers and executives. Trainers convert documentation and SOPs into learning material. Researchers make data-heavy findings accessible to non-technical stakeholders. Sales teams produce pitch decks that match the sophistication level of each prospect. Any team that produces decks regularly and cares about clarity benefits from a structured enrichment step.
 
-## Phase 1 — Upload and Parse
+## Parse — Upload and Edit
 
-Supports PPTX, HTML, Markdown and plain text uploads. The parser extracts slide titles and body content from structured formats automatically. For plain text, a language model splits the content into logical slides. Every extracted slide appears in an editable form so you can correct titles, content and notes before proceeding. This walkthrough deck is the built-in sample — load it with one click from the upload screen to follow along without preparing a file first.
+Supports PPTX, HTML, Markdown and plain text uploads. The parser extracts slide titles and body content from structured formats automatically. For plain text, a language model splits the content into logical slides. A PowerPoint-style editor shows a scrollable slide sidebar and a focused editor, so you can correct titles, content and notes, and drag to reorder, before confirming. This walkthrough deck is the built-in sample — load it with one click from the upload screen to follow along without preparing a file first.
 
 Accepted file types: .pptx, .html, .htm, .md, .txt. Maximum recommended size is around 50 slides — larger decks work but generation time scales linearly with slide count.
 
-## Phase 2 — Flow Review
+## Structure — Information Architecture
 
-The review model reads your whole deck and evaluates it simultaneously as an expert slide creator and as a representative member of your stated audience. As a creator it checks narrative arc, information density, and whether slide order is logical. As an audience member it checks whether the content is appropriate for the level of expertise you described.
+The Structure step turns loose slides into a coherent argument. Pick an information-architecture framework and the AI restructures the whole deck to fit it, giving every slide one clear assertion and its supporting key points. Choose the Minto Pyramid to lead with a governing thought and group arguments beneath it; Assertion-Evidence to make each slide a single full-sentence claim backed by a visual; or Progressive Disclosure to reveal complexity gradually from a simple frame to detail. The model may merge, split, or reorder slides to follow the framework, but it does not invent facts.
 
-Each per-slide suggestion comes with a priority rating of high, medium or low. You can accept or dismiss each one individually. Accepted suggestions are added to slide notes and used by the enrichment model in Phase 3 to produce more targeted options. Dismissing a suggestion has no effect on the output — it is just filtered from the notes.
+If your content mode is amend or rewrite, the original-versus-rewritten comparison appears here first so you can accept or reject each rewrite before structuring. The restructured deck — each slide's assertion and points — is previewed before you move on to Design.
 
-When the review judges a slide overloaded it flags it for splitting, and a "Split into two" toggle appears beside that suggestion. Turn it on and, when you proceed, the model divides that slide into two coherent slides, redistributing the content without inventing facts. The deck is re-numbered automatically and both new slides flow into Phase 3 with their own option sets.
+## Design — Composed Slides
 
-## Phase 3 — Enrichment
+Design is where each slide becomes a real composition. Instead of a single diagram, a slide is a layout of elements — an assertion headline, supporting bullets, a metric, a chart, a diagram, or an image — arranged to fit the slide canvas. Open a slide and press Compose to generate one option; press Refine with an optional prompt such as "use a timeline" to add alternative options as tabs. Generate all fills every remaining slide at once with bounded concurrency.
 
-Enrichment is per slide and on demand. Each slide starts empty; open it and press Generate options to produce three approaches for that slide alone. This keeps cost and load proportional to what you actually need, and avoids waiting for the whole deck before you can review anything. Available types are graph, chart, diagram, cartoon, layout and combo. Each option includes a live preview rendered directly in the app, a plain-language description explaining why this approach fits the slide content, and an editable spec field where you can refine the code before export.
+Everything renders in a greyscale wireframe — Arial headings, Georgia body, no colour — so you compare information architecture, not styling. Crucially, the design always fits the aspect ratio: if a slide's content is too dense it is scaled to fit and shows an overflow badge, and one click on Reformat asks the model to condense it. The slide format you chose controls density — Minimal Text keeps a few large elements, Self Explanatory allows more and smaller ones.
 
-Every option is rendered as a greyscale wireframe — Arial headings, Georgia body, no colour — and framed to your chosen slide ratio. The point is to compare layout and information architecture, not styling, so you can picture your own brand applied on top. The cartoon type calls an AI image model and includes an editable image generation prompt; generated images are forced to greyscale and downscaled so the project stays light.
+You have fine-grained control. Edit any element directly — fix a chart's data, a diagram's nodes, or an assertion's wording — and the canvas re-renders. Charts are authored as Plotly figures and diagrams as Mermaid; the model gives a working starting point so you rarely need to touch the syntax. Override the options and image model per slide, and generate an image for any image element from its editable prompt.
 
-You have fine-grained control here. Override the options model and image model per slide if one slide needs a more capable model than the rest. Regenerate a whole slide with an optional steering hint such as "use a timeline". Or change a single option's type — switch a diagram to a cartoon, say — and regenerate just that one option while leaving the other two untouched.
+## Export
 
-## Editing and Refining Options
+Export lives in the collapsible drawer, revealed once your deck is ready. Four formats are available. The Markdown build spec compiles all slides into a single document with each slide's assertion, the chosen layout, and every element — Mermaid code, Plotly chart JSON, bullets, embedded images. PPTX produces a real PowerPoint deck: each composed slide is rasterised in your browser and embedded as a full-slide image, one slide per brief. HTML produces a self-contained deck that opens offline in any browser. JSON produces the structured final selection for programmatic use. Across every format, rejected options are left out so whatever you hand it to is not confused by alternatives, and the file is named after your project.
 
-The spec editor underneath each option preview is the most powerful part of the interface. If the Mermaid diagram has the wrong nodes or arrows, fix them directly in the text area and the preview re-renders. If the Vega-lite chart has the wrong axis labels or field names, change them before exporting. You do not need to know the exact syntax deeply — the model gives a working starting point and live preview confirms the result immediately.
-
-The refined brief text area below the option selector is also editable. Use it to add context that should appear in the final export but does not belong in the diagram spec itself — for example, the talking point this slide should support, or a specific data source the designer should reference.
-
-## Phase 4 — Export
-
-When you have selected an approach for each slide and edited any specs that need refining, press Generate Brief. The export compiles all slides into a single Markdown build spec containing only the final requirements: for each slide, the final content, the one chosen visual with its complete spec — Mermaid code, layout HTML, or for charts the Vega-lite spec plus a rendered data table — and the refined description. Rejected options and superseded content are deliberately left out so the model or designer you hand it to is not confused by alternatives. Cartoon images generated in the session are embedded as base64 data so the brief is fully self-contained, and the file is named after your project.
-
-The output format is designed to be pasted directly into a prompt for an AI design tool, sent to a human designer as a one-page brief, or committed to a repository as the source of truth for the deck.
+The Markdown output is designed to be pasted directly into a prompt for an AI design tool, sent to a human designer as a one-page brief, or committed to a repository as the source of truth for the deck; PPTX and HTML give you an immediately viewable deck; JSON feeds downstream automation.
 
 ## Tips — Context and Audience
 
@@ -56,19 +48,19 @@ Audience matters equally. For expert technical audiences graph and diagram types
 
 ## Tips — Working Efficiently
 
-Run the flow review even if you do not intend to accept any suggestions. The audience fit score gives useful signal about whether your slide density and vocabulary level are calibrated correctly before you commit to enrichment.
+Choose the information-architecture framework deliberately in the Structure step — it sets each slide's assertion and supporting points, which the Design step composes around. Restructuring is the cheapest way to improve a deck before you spend on composing slides.
 
-For large decks, generate the slides that matter first rather than the whole deck — enrichment is per slide and on demand, so you only pay for what you use. Set a fast, cheap default options model for the bulk of the deck, then override the model on the handful of slides that need a more sophisticated option using the per-slide model dropdown. Changing a model takes effect the next time you generate or regenerate that slide.
+For large decks, compose the slides that matter first rather than the whole deck — design is per slide and on demand, so you only pay for what you use, or press Generate all when you are ready. Set a fast, cheap default options model for the bulk of the deck, then override the model on the handful of slides that need a stronger composition using the per-slide model dropdown. Changing a model takes effect the next time you compose or refine that slide.
 
-Remember that settings only apply when you press Apply settings — change the audience, ratio, or default models freely, then apply once. Give the project a name in setup so your autosave and exported brief are easy to find again.
+Remember that settings only apply when you press Apply settings — change the audience, ratio, or default models freely, then apply once. Give the project a name in setup so your autosave and export are easy to find again.
 
-The spec editor supports plain editing only — there is no live syntax validation for Mermaid or Vega-lite. If a preview fails to render, check for unclosed quotes, missing commas in JSON, or invalid Mermaid node names containing spaces.
+Element specs support plain editing — there is no live syntax validation for Mermaid or Plotly. If an element fails to render, check for unclosed quotes or missing commas in the chart JSON, or invalid Mermaid node names containing spaces.
 
 ## Known Limitations
 
-Cartoon image generation takes 15 to 30 seconds per image and requires an image-capable model (the default is a Gemini image model). Diagrams render through Marimo's built-in Mermaid support, with a collapsible source view as a fallback if a diagram fails to construct. Language models occasionally produce malformed JSON for complex Vega-lite specs; the app repairs and retries automatically, but if generation fails consistently for a slide, switching to a simpler diagram type resolves it in most cases.
+Image generation takes 15 to 30 seconds per image and requires an image-capable model (the default is a Gemini image model). Charts render in your browser with Plotly and diagrams with Mermaid, themed to the shared greyscale wireframe; if an element fails to construct, an inline error appears so you can correct the spec. Language models occasionally produce malformed JSON for complex chart figures; the app repairs and retries automatically, but if a slide keeps failing, editing the element or reformatting the slide usually resolves it. When a slide's content is too dense to fit the canvas it is scaled down with an overflow badge — use Reformat to have the model condense it.
 
-Your work autosaves to disk on every change and can be recovered with Restore last autosave, so a crashed tab or a restarted Marimo server no longer means losing everything — though exporting the brief or saving the project file is still the durable record. Model availability and rate limits depend on your OpenRouter account balance.
+Your work autosaves to disk on every change: reopen the app to resume your last session, use Restore last autosave to recover manually, or step backward and forward with undo and redo. So a crashed tab or a restarted server no longer means losing everything — though exporting the deck or saving the project file is still the durable record. Model availability and rate limits depend on your OpenRouter account balance.
 
 ## Next Steps — Try Your Own Deck
 

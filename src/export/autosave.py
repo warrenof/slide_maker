@@ -1,4 +1,5 @@
 from __future__ import annotations
+import glob
 import json
 import os
 import re
@@ -64,3 +65,40 @@ def read_snapshot(path: str) -> dict | None:
         return data if isinstance(data, dict) else None
     except (OSError, ValueError):
         return None
+
+
+def _autosave_dir() -> str:
+    """Directory autosave files live in (derived from default_path())."""
+    return os.path.dirname(os.path.abspath(default_path())) or "."
+
+
+def list_projects() -> list[dict]:
+    """List saved autosave projects (newest first) with light metadata.
+
+    Scans the autosave directory for `*.autosave.json` and reads each snapshot's
+    project name + slide count so the UI can offer a switcher.
+    """
+    out: list[dict] = []
+    for fn in glob.glob(os.path.join(_autosave_dir(), "*.autosave.json")):
+        snap = read_snapshot(fn)
+        if not snap:
+            continue
+        settings = snap.get("settings", {}) or {}
+        slides = snap.get("slides") or snap.get("briefs") or []
+        out.append({
+            "file": os.path.basename(fn),
+            "project_name": settings.get("project_name", "") or os.path.basename(fn),
+            "slides": len(slides),
+            "mtime": os.path.getmtime(fn),
+        })
+    out.sort(key=lambda p: p["mtime"], reverse=True)
+    return out
+
+
+def delete_project(name: str) -> bool:
+    """Delete the autosave file for a project name. Returns True if removed."""
+    try:
+        os.remove(path_for(name))
+        return True
+    except OSError:
+        return False

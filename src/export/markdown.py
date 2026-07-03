@@ -1,39 +1,33 @@
 from __future__ import annotations
-import json
 
-from src.models import SlideBrief
-
-_SPEC_LANG = {
-    "graph": "mermaid",
-    "diagram": "mermaid",
-    "chart": "json",
-    "layout": "html",
-    "combo": "html",
-}
+from src.models import SlideBrief, SlideElement
 
 
-def _chart_data_table(spec: str) -> str:
-    """Render a Vega-Lite spec's inline `data.values` as a Markdown table (or "").
-
-    Surfaces the underlying data so the downstream slide builder has the numbers,
-    not just the chart spec.
-    """
-    try:
-        d = json.loads(spec)
-    except (ValueError, TypeError):
-        return ""
-    values = (d.get("data") or {}).get("values") if isinstance(d, dict) else None
-    if not isinstance(values, list) or not values or not isinstance(values[0], dict):
-        return ""
-    cols: list[str] = []
-    for row in values:
-        for k in row:
-            if k not in cols:
-                cols.append(k)
-    header = "| " + " | ".join(cols) + " |"
-    sep = "| " + " | ".join("---" for _ in cols) + " |"
-    body = ["| " + " | ".join(str(row.get(c, "")) for c in cols) + " |" for row in values]
-    return "\n".join([header, sep, *body])
+def _element_md(el: SlideElement) -> list[str]:
+    k = el.kind
+    if k == "assertion":
+        return [f"**Assertion:** {el.text}", ""]
+    if k == "paragraph":
+        return [el.text, ""]
+    if k == "bullets":
+        return [*[f"- {it}" for it in el.items], ""]
+    if k == "metric":
+        return [f"**{el.value}** — {el.label}", ""]
+    if k == "quote":
+        attr = f" — {el.attribution}" if el.attribution else ""
+        return [f"> {el.text}{attr}", ""]
+    if k == "chart":
+        return ["```json", el.spec.strip(), "```", ""]
+    if k == "diagram":
+        return ["```mermaid", el.spec.strip(), "```", ""]
+    if k == "image":
+        out = []
+        if el.image_data:
+            out += ["![Generated image](" + el.image_data + ")", ""]
+        if el.image_prompt:
+            out += ["**Image prompt:**", "", "```text", el.image_prompt.strip(), "```", ""]
+        return out
+    return []
 
 
 def compile_brief(
@@ -45,16 +39,15 @@ def compile_brief(
 ) -> str:
     """Final, self-contained build spec for the deck.
 
-    Includes ONLY the final requirements — one chosen visual per slide with every
-    asset/datum needed to build it (Mermaid code, chart spec + data table, layout
-    HTML, embedded image). Rejected options and superseded content are omitted so
-    a downstream slide-making model isn't confused by alternatives.
+    Includes ONLY the chosen composed option per slide — its layout and each
+    element (assertion, bullets, chart/diagram spec, image) — so a downstream
+    tool or designer has everything needed and no rejected alternatives.
     """
     lines: list[str] = [
         "# Slide Deck Build Spec",
         "",
-        "> Final build requirements only — one visual per slide with all assets and "
-        "data needed to produce it. No alternative or rejected options are included.",
+        "> Final build requirements only — one composed slide per slide, with every element and "
+        "asset needed to build it. No alternative or rejected options are included.",
         "",
         f"**Context:** {context}",
         f"**Target audience:** {target} | **Format:** {format_mode} | **Content:** {content_mode}",
@@ -67,43 +60,21 @@ def compile_brief(
     for brief in briefs:
         s = brief.slide
         opt = brief.selected_option
-
-        lines += [
-            f"## Slide {s.index + 1}: {s.title}",
-            "",
-            "**Content:**",
-            "",
-            s.content or "_No content_",
-            "",
-        ]
+        lines += [f"## Slide {s.index + 1}: {s.title}", ""]
+        if s.assertion:
+            lines += [f"_{s.assertion}_", ""]
 
         if opt:
-            is_cartoon = opt.type.lower() == "cartoon"
-            lines += [
-                f"**Visual — {opt.type.title()}: {opt.label}**",
-                "",
-                brief.refined_description or opt.description,
-                "",
-            ]
-
-            if is_cartoon:
-                if brief.image_data:
-                    lines += ["![Generated image](" + brief.image_data + ")", ""]
-                if opt.image_prompt:
-                    lines += ["**Image prompt:**", "", "```text", opt.image_prompt.strip(), "```", ""]
-            elif opt.spec:
-                lang = _SPEC_LANG.get(opt.type.lower(), "text")
-                lines += [f"```{lang}", opt.spec.strip(), "```", ""]
-                if opt.type.lower() == "chart":
-                    _table = _chart_data_table(opt.spec)
-                    if _table:
-                        lines += ["**Data:**", "", _table, ""]
+            lines += [f"**Layout — {opt.layout}: {opt.label}**", ""]
+            if brief.refined_description or opt.rationale:
+                lines += [brief.refined_description or opt.rationale, ""]
+            for el in opt.elements:
+                lines += _element_md(el)
         else:
-            lines += ["_No visual selected._", ""]
+            lines += ["_No option selected._", ""]
 
         if s.notes:
             lines += [f"**Speaker notes:** {s.notes}", ""]
-
         lines += ["---", ""]
 
     return "\n".join(lines)

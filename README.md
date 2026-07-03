@@ -19,46 +19,83 @@ Upload a slide deck or outline and get AI-generated diagram options per slide �
 
 ## What it does
 
-**Phase 0 — Setup** — Set a project name, deck context, audience, content/format modes, and slide ratio (16:9 or 4:3). Settings only take effect when you press **Apply settings**, so editing a field never triggers an accidental regeneration. Model dropdowns list the **live OpenRouter catalogue** (searchable) — pick any model. **Clear all / New deck** resets everything to start fresh.
+The workflow is three tabs — **Parse → Structure → Design** — with a collapsible utility drawer for
+**Settings, Save/Load, and Export**, and a live cost tracker in the top nav.
 
-**Phase 1 — Upload & Parse** — Accepts `.pptx`, `.html`, `.md`, or `.txt`. Splits content into editable per-slide forms; add, delete, and reorder slides before confirming. Click **Load walkthrough deck** to demo the full pipeline instantly without preparing a file.
+**Parse** — Upload a `.pptx`, `.html`, `.md`, or `.txt` (or **Load walkthrough deck**). A PowerPoint-
+style editor shows a scrollable slide sidebar and a focused editor; add, delete, drag-reorder, and
+edit each slide, then **Confirm**.
 
-**Phase 1.5 — Content Rewrite** — When the content mode is *amend* or *rewrite*, the AI rewrites each slide's text for the chosen audience and format, shown original-vs-rewritten with per-slide accept/reject. *Keep* skips this step (no extra API call).
+**Structure** — Pick an **information-architecture framework** (Minto Pyramid, Assertion-Evidence, or
+Progressive Disclosure) and the AI **restructures the deck** into it — giving each slide a single
+**assertion** and its supporting **key points** (merging/splitting/reordering as needed). If the
+content mode is *amend*/*rewrite*, the original-vs-rewritten review appears here first.
 
-**Phase 2 — Flow Review** — A smart model reviews the full deck as both critic and audience member, flagging narrative gaps and density issues. Accept/dismiss per suggestion. When it suggests a slide is overloaded, a **Split into two** toggle has the AI divide that slide into two — both flow into Phase 3.
+**Design** — Each slide is composed as a **layout of elements** (an assertion, bullets, a metric, a
+chart, a diagram, an image…) that always **fits the slide canvas**; content that would overflow is
+scaled to fit with a badge and a one-click **Reformat**. Generation is **one option per slide**;
+**Refine** (with a prompt) adds alternatives as tabs. Edit any element, regenerate an image, override
+the **model per slide**, or **Generate all** at once. Slide **format** controls element density
+(Minimal Text = few, large; Self Explanatory = more, denser). Charts render with **Plotly**, diagrams
+with **Mermaid**, all in a greyscale wireframe style (Arial/Georgia, no colour) so you compare
+information architecture, not branding.
 
-**Phase 3 — Enrich** — Diagram options are generated **per slide, on demand**: open a slide and press **Generate options** for three approaches (graph, chart, diagram, cartoon, layout, or combo) with live previews (Mermaid / Vega-lite / HTML), editable specs, and AI image generation for cartoons. Override the **model per slide**, **regenerate** a whole slide with a steering hint, or change one option's **type** (e.g. Diagram → Cartoon) and regenerate just that option. Outputs use a deliberate greyscale wireframe style (Arial/Georgia, no colour) so you compare layout and information architecture, not branding.
+**Export** (in the drawer, revealed when the deck is ready) — a self-contained Markdown **build
+spec**, a **PPTX** deck, a self-contained **HTML** deck, or structured **JSON**. PPTX/HTML rasterise
+each composed slide in the browser and embed it. No rejected options are included.
 
-**Phase 4 — Export** — Downloads a self-contained Markdown **build spec**: only the chosen visual per slide, with all assets and data needed to build it — Mermaid code, chart spec **plus a data table**, layout HTML, and embedded images. No rejected options, so a downstream slide-making model isn't confused by alternatives.
+**Save / Load & Autosave** — Save/restore the session to `.json`, or switch between saved
+**projects**. Work **autosaves to disk on every change**, offers to **resume your last session**, and
+supports **undo/redo** (⌘Z / ⌘⇧Z), plus a **dark-mode** toggle and live **token + cost tally**.
 
-**Save / Load & Autosave** — Save the whole session (slides, selections, refined text, generated images, per-slide models) to a `.json` file and restore it later. Work also **autosaves to disk on every change**, with **Restore last autosave** to recover after a crash. A running **token + cost tally** is shown as you work.
+## Architecture
+
+The app is a **Vue 3 single-page front-end** (Vite + PrimeVue + Pinia) talking to a **FastAPI**
+backend that wraps the pure-Python `src/` library. The Pinia store is the single source of truth for
+deck state; the API endpoints are thin transforms over `src/` (parse, rewrite, structure, options,
+refine, reformat, image, render, compile, export, autosave). A slide **option** is a composition:
+a `layout` (`src/layout/templates.py`) plus a list of typed **elements** (`src/models.py`). The
+frontend renders them into a fixed canvas (`SlideCanvas.vue`, scale-to-fit) — charts via **Plotly**,
+diagrams via **Mermaid**, text/metric/quote directly — all themed by the greyscale wireframe helpers
+in `src/diagrams/wireframe.py` (reused server-side via `src/diagrams/web.py`). Slide format density
+lives in `src/layout/format_rules.py`.
 
 ## Quick start
 
 ```bash
-# 1. Clone and install
+# 1. Clone and configure
 git clone <repo-url> && cd slide-maker
 cp .env.example .env
 # Edit .env — add your OPENROUTER_API_KEY
 
-make install   # pip install -r requirements.txt
-make dev       # marimo edit app.py  (hot-reload, opens browser)
+make install           # pip install -r requirements.txt
+make frontend-install  # npm install (in frontend/)
+make dev               # FastAPI :8000 + Vite :5173 — open http://localhost:5173
+```
+
+For a single-port production-style local run:
+
+```bash
+make run   # builds the Vue bundle, then FastAPI serves it + /api on :8080
 ```
 
 ## Requirements
 
 - Python 3.11+
+- Node 18+ / npm (for the Vue front-end)
 - An [OpenRouter](https://openrouter.ai) API key
 
 ## All commands
 
 ```bash
-make install      # Install dependencies
-make test         # Run the test suite (pytest)
-make dev          # Hot-reload developer mode (marimo edit)
-make run          # Production mode (0.0.0.0:8080)
-make docker-build # Build Docker image
-make docker-run   # Run Docker container with .env
+make install          # Install Python dependencies
+make frontend-install # Install front-end dependencies (npm)
+make frontend-build   # Build the Vue bundle → frontend/dist
+make test             # Run the Python test suite (pytest)
+make dev              # Dev: FastAPI (:8000) + Vite hot-reload (:5173)
+make run              # Single-port local run: FastAPI serves built SPA + /api (:8080)
+make docker-build     # Build Docker image (multi-stage: Node build → Python serve)
+make docker-run       # Run Docker container with .env
 ```
 
 Or with Docker Compose:
@@ -79,14 +116,14 @@ OPENROUTER_API_KEY=sk-or-...
 # SLIDEMAKER_AUTOSAVE=/path/to/my-project.autosave.json
 ```
 
-The defaults below (in `src/llm/models.py`) just pre-select the dropdowns — every model picker lists the **live OpenRouter catalogue**, so you can choose any model per stage, and override the options/image model **per slide** in Phase 3.
+The defaults below (in `src/llm/models.py`) just pre-select the dropdowns — every model picker lists the **live OpenRouter catalogue**, so you can choose any model per stage, and override the options/image model **per slide** in the Design tab.
 
-| Phase | Default model |
+| Stage | Default model |
 |---|---|
-| Phase 1 — Text split | `openai/gpt-4o-mini` |
-| Phase 2 — Review | `anthropic/claude-sonnet-4-6` |
-| Phase 3 — Options | `anthropic/claude-sonnet-4-6` |
-| Cartoon images | `google/gemini-2.5-flash-image` |
+| Text split (parse) | `openai/gpt-4o-mini` |
+| Structure + rewrite | `anthropic/claude-sonnet-4-6` |
+| Compose options | `anthropic/claude-sonnet-4-6` |
+| Element images | `google/gemini-2.5-flash-image` |
 
 ## Supported input formats
 
@@ -95,39 +132,61 @@ The defaults below (in `src/llm/models.py`) just pre-select the dropdowns — ev
 | `.pptx` | python-pptx |
 | `.html` / `.htm` | BeautifulSoup (lxml → html.parser fallback) |
 | `.md` | Markdown heading-split |
-| `.txt` | LLM-based split via Phase 1 model |
+| `.txt` | LLM-based split via the split model |
 
-## Diagram types
+## Element types
 
-All four renderers apply a shared greyscale **wireframe** theme (Arial headings / Georgia body, no colour) and frame previews to the chosen slide ratio.
+Each slide option is a layout populated with typed elements, all themed in a shared greyscale
+**wireframe** style (Arial headings / Georgia body, no colour) and scaled to fit the slide canvas.
 
-| Type | Renderer |
+| Element | Renderer (Vue front-end) |
 |---|---|
-| graph / diagram | Marimo's built-in `mo.mermaid()` (greyscale init) + collapsible source view |
-| chart | Vega-lite via Altair (greyscale config, sized to slide ratio) |
-| cartoon | OpenRouter image API via `/chat/completions` (image-capable chat model, e.g. `google/gemini-2.5-flash-image`); forced greyscale + downscaled JPEG |
-| layout / combo | Sanitised inline HTML wrapped in the wireframe CSS frame |
+| assertion / paragraph / bullets / metric / quote | rendered directly as greyscale HTML |
+| chart | **Plotly**, fed the greyscale-themed figure from `src/diagrams/web.py` |
+| diagram | **Mermaid**, fed the greyscale-themed source from `src/diagrams/web.py` |
+| image | OpenRouter image API via `/chat/completions` (image-capable model); forced greyscale + downscaled JPEG, shown as `<img>` |
 
 ## Walkthrough
 
-`WALKTHROUGH.md` is the built-in training deck. It covers product description, problem statement, use cases, each phase, tips, known limitations, and next steps — structured as a slide deck so you can run it through the full pipeline and see the enrichment working on real content. Click **Load walkthrough deck** in Phase 1 to load it.
+`WALKTHROUGH.md` is the built-in training deck. Click **Load walkthrough deck** in the Parse tab to
+run it through the full Parse → Structure → Design pipeline on real content.
 
 ## Project structure
 
 ```
-app.py              # Marimo reactive app — all phases
+frontend/           # Vue 3 SPA (Vite + PrimeVue + Pinia)
+  src/
+    stores/deck.ts  # Pinia store — single source of truth for deck state + pipeline actions
+    api.ts          # Typed axios client for the FastAPI endpoints
+    composables/
+      useRenderer.ts # Lazy Plotly/Mermaid loaders + captureSlide (browser rasterisation for export)
+    components/
+      TopNav.vue, UtilityDrawer.vue          # tabbed nav + collapsible Settings/Save/Export drawer
+      PhaseParse/PhaseStructure/PhaseDesign.vue # the three workflow tabs
+      SlideCanvas.vue, SlideThumbnailList.vue   # composed-slide renderer + slide rail (scale-to-fit)
+      elements/                                 # per-element renderers (ChartEl=Plotly, DiagramEl=Mermaid, …)
+server/             # FastAPI backend
+  main.py           # App + static SPA mount (serves frontend/dist in prod)
+  routes.py         # /api endpoints — thin transforms over src/ (parse, structure, options, refine, render, export, …)
+  schemas.py        # Pydantic mirrors of the src dataclasses
 WALKTHROUGH.md      # Built-in training deck (loads via "Load walkthrough deck")
 src/
-  models.py         # Slide, DiagramOption, SlideBrief dataclasses + JSON (de)serialization
+  models.py         # Slide, SlideElement, SlideOption, SlideBrief dataclasses + JSON (de)serialization
+  layout/
+    templates.py    # layout catalogue (assertion-evidence, two-column, big-number, …)
+    format_rules.py # slide-format density budget (element count/size)
   llm/
     client.py       # chat(), chat_json(), generate_image(), list_models() via OpenRouter
-    prompts.py      # Prompt templates (pure functions)
+    prompts.py      # structure / slide_option / refine / reformat prompt builders (pure)
     models.py       # Default model IDs, curated fallback lists, split_catalogue()
   parsers/          # pptx / html / markdown / text parsers
-  diagrams/         # mermaid / chart / cartoon / renderer + wireframe (shared greyscale theme)
+  diagrams/         # web.py (pure element render payloads), wireframe (greyscale + themed_plotly), cartoon (images)
   export/
     markdown.py     # compile_brief() → self-contained Markdown build spec
-    autosave.py     # incremental disk autosave (atomic write / restore)
+    pptx.py         # compile_pptx() → .pptx bytes (embeds browser-rasterised slides)
+    html_deck.py    # compile_html() → self-contained offline HTML deck
+    json_export.py  # compile_json() → structured final-selection JSON
+    autosave.py     # incremental disk autosave + project list/delete
 Dockerfile
 docker-compose.yml
 ```

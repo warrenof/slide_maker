@@ -61,3 +61,22 @@ def test_path_for_uses_slug(monkeypatch):
 def test_path_for_env_override_wins(monkeypatch):
     monkeypatch.setenv(autosave.ENV_VAR, "/tmp/forced.json")
     assert autosave.path_for("My Deck") == "/tmp/forced.json"
+
+
+def test_list_projects(tmp_path, monkeypatch):
+    # Point the autosave dir at a temp dir via the env override.
+    monkeypatch.setenv(autosave.ENV_VAR, str(tmp_path / "slide_project.autosave.json"))
+    autosave.write_snapshot(str(tmp_path / "alpha.autosave.json"),
+                            {"settings": {"project_name": "Alpha"}, "slides": [{"title": "x"}]})
+    autosave.write_snapshot(str(tmp_path / "beta.autosave.json"),
+                            {"settings": {"project_name": "Beta"}, "briefs": [1, 2, 3]})
+    names = {p["project_name"]: p["slides"] for p in autosave.list_projects()}
+    assert names == {"Alpha": 1, "Beta": 3}
+
+
+def test_delete_project(tmp_path, monkeypatch):
+    monkeypatch.delenv(autosave.ENV_VAR, raising=False)
+    monkeypatch.chdir(tmp_path)
+    autosave.write_snapshot(autosave.path_for("Gone"), {"settings": {}, "slides": []})
+    assert autosave.delete_project("Gone") is True
+    assert autosave.delete_project("Gone") is False  # already gone
