@@ -5,16 +5,60 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Commands
 
 ```bash
-make install        # pip install -r requirements.txt
-make dev            # marimo edit app.py  (hot-reload developer mode)
-make run            # marimo run app.py --host 0.0.0.0 --port 8080
-make docker-build   # docker build -t slide-maker .
-make docker-run     # docker run -p 8080:8080 --env-file .env slide-maker
+make install          # pip install -r requirements.txt
+make frontend-install # npm install (in frontend/)
+make dev              # FastAPI :8000 + Vite :5173 (hot-reload) — open http://localhost:5173
+make run              # frontend-build, then FastAPI serves the SPA + /api on :8080 (single port)
+make test             # pytest
+make marimo           # legacy Marimo app (marimo edit app.py)
+make docker-build     # multi-stage image (Node build → Python serve)
+make docker-run       # docker run -p 8080:8080 --env-file .env slide-maker
 ```
 
 Copy `.env.example` to `.env` and set `OPENROUTER_API_KEY` before running.
 
-## Architecture
+## Current architecture — Vue SPA + FastAPI
+
+The primary app is a **Vue 3 SPA** (`frontend/`, Vite + PrimeVue + Pinia) on a **FastAPI** backend
+(`server/`) that wraps the pure-Python `src/` library. The **Marimo app (`app.py`) is legacy**, kept
+runnable during the transition (`make marimo`) — the section below documents it and still describes
+the shared `src/` pipeline, which both front-ends use.
+
+- **State lives in the Pinia store** (`frontend/src/stores/deck.ts`), not on the server — it is the
+  single source of truth for settings, slides, briefs, images and selections. This removes all the
+  Marimo `mo.state`/handler/`run_button` complexity: each user action is a normal request/response.
+- **`server/routes.py`** exposes thin `/api` endpoints that are mostly-pure transforms over `src/`
+  (`parse`, `walkthrough`, `rewrite`, `review`, `split-slide`, `options`, `option-single`, `image`,
+  `render`, `compile`, `autosave`, `models`, `key-status`, `usage`). Every LLM route echoes the
+  refreshed `client.get_usage()` tally, which the store folds into the footer.
+- **`server/schemas.py`** are Pydantic mirrors of the `Slide`/`DiagramOption`/`SlideBrief`
+  dataclasses; they convert via the existing `*_from_dict` helpers so serialization stays in
+  `src/models.py`.
+- **Diagram rendering** — `src/diagrams/web.py` (`render_payload`, pure, no marimo) reuses the
+  `wireframe.py` theming and returns `{kind, payload}`; the Vue `DiagramPreview.vue` switches on
+  `kind` → mermaid.js / vega-embed / sanitised `v-html` / `<img>`. The marimo renderers
+  (`renderer.py`/`mermaid.py`/`chart.py`/`cartoon.render_image`) are untouched and only used by
+  `app.py`.
+- **Save/Load/Autosave/Projects** — the store serializes to the same JSON snapshot shape the Marimo
+  app used; `POST/GET/DELETE /api/autosave` and `GET /api/projects` reuse `src/export/autosave.py`
+  (`list_projects`/`delete_project`). The store adds **undo/redo** (history of `snapshot()` restored
+  via `hydrate()`), **auto-resume**, and **Generate all** (bounded client concurrency over
+  `/api/options`).
+- **Exports** — `POST /api/export/{pptx|html|json}` (Markdown stays on `/api/compile`). Pure builders
+  in `src/export/{pptx,html_deck,json_export}.py`. PPTX/HTML embed the chosen visual: the browser
+  **rasterises** each diagram to PNG (`frontend/src/composables/useRenderer.ts` `renderToImage`:
+  mermaid→canvas PNG, vega→`toImageURL`, layout→`html2canvas`, cartoon→existing data URI) and posts
+  the `images` map — so there's **no server-side headless browser**.
+- **Robustness/perf** — all async store actions go through a `run(key,label,fn)` wrapper (errors →
+  PrimeVue toast via `registerErrorSink`; per-op `inFlight` set gives concurrency + per-button
+  spinners). `DiagramPreview` debounces `/api/render` and lazy-loads mermaid/vega (code-split, ~70%
+  smaller initial bundle). Layout HTML gets DOMPurify defense-in-depth on top of server sanitisation.
+- **Serving** — dev runs Vite (`:5173`) proxying `/api` → FastAPI (`:8000`); `make run` builds the
+  bundle and FastAPI serves `frontend/dist` + `/api` on one port (`:8080`). Backend tests:
+  `tests/test_api.py` (FastAPI `TestClient`, `src.llm.client` monkeypatched) and
+  `tests/test_diagrams_web.py`.
+
+## Legacy Marimo architecture (`app.py`)
 
 The pipeline is a single Marimo reactive app (`app.py`) backed by a pure-Python `src/` library. Marimo cells re-run automatically when their upstream values change. Phases are gated by user actions routed through `mo.state` (see reactivity rules) — `mo.stop()` is used only in leaf/display cells, never in cells whose outputs feed downstream.
 

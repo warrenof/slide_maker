@@ -30,7 +30,7 @@ When the review judges a slide overloaded it flags it for splitting, and a "Spli
 
 ## Phase 3 — Enrichment
 
-Enrichment is per slide and on demand. Each slide starts empty; open it and press Generate options to produce three approaches for that slide alone. This keeps cost and load proportional to what you actually need, and avoids waiting for the whole deck before you can review anything. Available types are graph, chart, diagram, cartoon, layout and combo. Each option includes a live preview rendered directly in the app, a plain-language description explaining why this approach fits the slide content, and an editable spec field where you can refine the code before export.
+Enrichment is per slide and on demand. Each slide starts empty; open it and press Generate options to produce three approaches for that slide alone. This keeps cost and load proportional to what you actually need, and avoids waiting for the whole deck before you can review anything. When you are ready to fill in the rest, Generate all runs every remaining slide at once with bounded concurrency. Available types are graph, chart, diagram, cartoon, layout and combo. Each option includes a live preview rendered directly in the app, a plain-language description explaining why this approach fits the slide content, and an editable spec field where you can refine the code before export.
 
 Every option is rendered as a greyscale wireframe — Arial headings, Georgia body, no colour — and framed to your chosen slide ratio. The point is to compare layout and information architecture, not styling, so you can picture your own brand applied on top. The cartoon type calls an AI image model and includes an editable image generation prompt; generated images are forced to greyscale and downscaled so the project stays light.
 
@@ -44,9 +44,9 @@ The refined brief text area below the option selector is also editable. Use it t
 
 ## Phase 4 — Export
 
-When you have selected an approach for each slide and edited any specs that need refining, press Generate Brief. The export compiles all slides into a single Markdown build spec containing only the final requirements: for each slide, the final content, the one chosen visual with its complete spec — Mermaid code, layout HTML, or for charts the Vega-lite spec plus a rendered data table — and the refined description. Rejected options and superseded content are deliberately left out so the model or designer you hand it to is not confused by alternatives. Cartoon images generated in the session are embedded as base64 data so the brief is fully self-contained, and the file is named after your project.
+When you have selected an approach for each slide and edited any specs that need refining, choose a format and export. Four formats are available. The Markdown build spec compiles all slides into a single document containing only the final requirements: for each slide, the final content, the one chosen visual with its complete spec — Mermaid code, layout HTML, or for charts the Vega-lite spec plus a rendered data table — and the refined description. PPTX produces a real PowerPoint deck, one slide per brief, with each chosen visual rasterised in your browser and embedded as an image. HTML produces a self-contained deck that opens offline in any browser. JSON produces the structured final selections for programmatic use. Across every format, rejected options and superseded content are deliberately left out so the model or designer you hand it to is not confused by alternatives, and the file is named after your project.
 
-The output format is designed to be pasted directly into a prompt for an AI design tool, sent to a human designer as a one-page brief, or committed to a repository as the source of truth for the deck.
+The Markdown output is designed to be pasted directly into a prompt for an AI design tool, sent to a human designer as a one-page brief, or committed to a repository as the source of truth for the deck; PPTX and HTML give you an immediately viewable deck; JSON feeds downstream automation.
 
 ## Tips — Context and Audience
 
@@ -66,9 +66,9 @@ The spec editor supports plain editing only — there is no live syntax validati
 
 ## Known Limitations
 
-Cartoon image generation takes 15 to 30 seconds per image and requires an image-capable model (the default is a Gemini image model). Diagrams render through Marimo's built-in Mermaid support, with a collapsible source view as a fallback if a diagram fails to construct. Language models occasionally produce malformed JSON for complex Vega-lite specs; the app repairs and retries automatically, but if generation fails consistently for a slide, switching to a simpler diagram type resolves it in most cases.
+Cartoon image generation takes 15 to 30 seconds per image and requires an image-capable model (the default is a Gemini image model). Diagrams render in your browser — Mermaid via mermaid.js and charts via Vega-Lite — themed to the shared greyscale wireframe; if a diagram fails to construct, an inline error appears so you can correct the spec. Language models occasionally produce malformed JSON for complex Vega-lite specs; the app repairs and retries automatically, but if generation fails consistently for a slide, switching to a simpler diagram type resolves it in most cases.
 
-Your work autosaves to disk on every change and can be recovered with Restore last autosave, so a crashed tab or a restarted Marimo server no longer means losing everything — though exporting the brief or saving the project file is still the durable record. Model availability and rate limits depend on your OpenRouter account balance.
+Your work autosaves to disk on every change: reopen the app to resume your last session, use Restore last autosave to recover manually, or step backward and forward with undo and redo. So a crashed tab or a restarted server no longer means losing everything — though exporting the deck or saving the project file is still the durable record. Model availability and rate limits depend on your OpenRouter account balance.
 
 ## Next Steps — Try Your Own Deck
 

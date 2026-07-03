@@ -30,6 +30,10 @@ htmlcov/
 *.swp
 *.swo
 
+# Node / frontend
+node_modules/
+frontend/dist/
+
 # Marimo
 __marimo__/
 
