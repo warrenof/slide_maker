@@ -29,10 +29,6 @@ dev:
 run: frontend-build
 	uvicorn server.main:app --host 0.0.0.0 --port 8080
 
-# ── Legacy Marimo app (kept during the transition) ──────────────────────────
-marimo:
-	marimo edit app.py
-
 docker-build:
 	docker build -t slide-maker .
 

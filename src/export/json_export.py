@@ -1,11 +1,6 @@
 from __future__ import annotations
 
-from src.models import SlideBrief
-
-# Structured "final selections only" JSON — distinct from the save/load snapshot
-# (which carries all options + UI state). This is the machine-readable sibling of
-# compile_brief(): one chosen visual per slide, ready for programmatic downstream
-# consumption.
+from src.models import SlideBrief, element_to_dict
 
 
 def compile_json(
@@ -15,6 +10,7 @@ def compile_json(
     content_mode: str,
     format_mode: str,
 ) -> dict:
+    """Structured 'final selections only' JSON — the composed slide per slide."""
     slides = []
     for brief in briefs:
         s = brief.slide
@@ -22,19 +18,20 @@ def compile_json(
         visual = None
         if opt:
             visual = {
-                "type": opt.type,
+                "layout": opt.layout,
                 "label": opt.label,
                 "description": brief.refined_description or opt.description,
-                "spec": opt.spec,
-                "image_prompt": opt.image_prompt,
-                "image_data": brief.image_data if opt.type.lower() == "cartoon" else "",
+                "rationale": opt.rationale,
+                "elements": [element_to_dict(e) for e in opt.elements],
             }
         slides.append({
             "index": s.index,
             "title": s.title,
+            "assertion": s.assertion,
+            "key_points": list(s.key_points),
             "content": s.content,
             "notes": s.notes,
-            "visual": visual,
+            "option": visual,
         })
     return {
         "context": context,

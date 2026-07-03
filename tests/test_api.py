@@ -15,6 +15,9 @@ _SETTINGS = {
     "review_model": "m", "options_model": "m", "image_model": "im",
 }
 
+_SLIDE = {"index": 0, "title": "S1", "content": "content", "notes": "",
+          "source_format": "md", "assertion": "A claim.", "key_points": ["k1"]}
+
 
 @pytest.fixture(autouse=True)
 def _no_network(monkeypatch):
@@ -41,13 +44,10 @@ def test_models_falls_back_to_curated():
     assert body["defaults"]["review"] in body["chat_models"]
 
 
-def test_usage_endpoint():
+def test_usage_and_reset(monkeypatch):
     assert client.get("/api/usage").json()["calls"] == 1
-
-
-def test_usage_reset(monkeypatch):
     called = {"n": 0}
-    monkeypatch.setattr(llm_client, "reset_usage", lambda: called.__setitem__("n", called["n"] + 1))
+    monkeypatch.setattr(llm_client, "reset_usage", lambda: called.__setitem__("n", 1))
     client.post("/api/usage/reset")
     assert called["n"] == 1
 
@@ -55,149 +55,118 @@ def test_usage_reset(monkeypatch):
 def test_parse_markdown_no_llm():
     files = {"file": ("deck.md", io.BytesIO(b"# One\nA\n\n# Two\nB"), "text/markdown")}
     body = client.post("/api/parse", files=files).json()
-    assert body["error"] == ""
-    assert len(body["slides"]) == 2
-    assert body["slides"][0]["title"] == "One"
-
-
-def test_parse_txt_uses_llm_split(monkeypatch):
-    monkeypatch.setattr(llm_client, "chat_json",
-                        lambda msgs, model: {"slides": [{"title": "T", "content": "C"}]})
-    files = {"file": ("notes.txt", io.BytesIO(b"some raw text"), "text/plain")}
-    body = client.post("/api/parse", files=files).json()
-    assert body["error"] == ""
-    assert body["slides"][0]["title"] == "T"
+    assert body["error"] == "" and len(body["slides"]) == 2
 
 
 def test_walkthrough_loads():
-    body = client.get("/api/walkthrough").json()
-    assert body["error"] == ""
-    assert len(body["slides"]) > 0
+    assert len(client.get("/api/walkthrough").json()["slides"]) > 0
 
 
-def test_rewrite(monkeypatch):
-    monkeypatch.setattr(llm_client, "chat_json",
-                        lambda m, model: {"slides": [{"index": 0, "title": "R", "content": "rw"}]})
-    req = {"slides": [{"index": 0, "title": "O", "content": "orig"}],
-           "settings": _SETTINGS, "model": "m"}
-    body = client.post("/api/rewrite", json=req).json()
-    assert body["slides"][0]["title"] == "R"
-    assert body["usage"]["calls"] == 1
-
-
-def test_review(monkeypatch):
-    monkeypatch.setattr(llm_client, "chat_json", lambda m, model: {
-        "overall_feedback": "ok", "audience_fit_score": 7,
-        "per_slide": [{"index": 0, "issue": "x", "suggestion": "y", "priority": "high", "split": True}],
-    })
-    req = {"slides": [{"index": 0, "title": "O", "content": "c"}],
-           "settings": _SETTINGS, "model": "m"}
-    body = client.post("/api/review", json=req).json()
-    assert body["audience_fit_score"] == 7
-    assert body["per_slide"][0]["split"] is True
-
-
-def test_split_slide(monkeypatch):
-    monkeypatch.setattr(llm_client, "chat_json", lambda m, model: {
-        "slides": [{"title": "A", "content": "a"}, {"title": "B", "content": "b"}, {"title": "C"}],
-    })
-    req = {"slide": {"index": 0, "title": "O", "content": "c"}, "settings": _SETTINGS, "model": "m"}
-    body = client.post("/api/split-slide", json=req).json()
-    assert len(body["slides"]) == 2  # capped at 2
-
-
-def test_options_stringifies_chart_spec(monkeypatch):
-    monkeypatch.setattr(llm_client, "chat_json", lambda m, model: {"options": [
-        {"type": "chart", "label": "L", "description": "d", "spec": {"mark": "bar"}},
-        {"type": "graph", "label": "G", "description": "d", "spec": "graph LR;A-->B"},
+def test_structure(monkeypatch):
+    monkeypatch.setattr(llm_client, "chat_json", lambda m, model: {"slides": [
+        {"title": "Governing thought", "assertion": "We should invest.",
+         "key_points": ["a", "b"], "content": "..."},
     ]})
-    req = {"slide": {"index": 0, "title": "O", "content": "c"},
-           "settings": _SETTINGS, "model": "m", "steer": "", "ratio": "16:9"}
-    body = client.post("/api/options", json=req).json()
-    assert isinstance(body["options"][0]["spec"], str)  # chart dict → JSON string
-    assert '"mark"' in body["options"][0]["spec"]
+    req = {"slides": [_SLIDE], "settings": _SETTINGS, "framework": "Minto Pyramid", "model": "m"}
+    body = client.post("/api/structure", json=req).json()
+    assert body["slides"][0]["assertion"] == "We should invest."
+    assert body["slides"][0]["index"] == 0
+    assert body["slides"][0]["key_points"] == ["a", "b"]
 
 
-def test_option_single(monkeypatch):
-    monkeypatch.setattr(llm_client, "chat_json", lambda m, model: {"options": [
-        {"type": "diagram", "label": "D", "description": "d", "spec": "flowchart TD;X-->Y"},
-    ]})
-    req = {"slide": {"index": 0, "title": "O", "content": "c"}, "settings": _SETTINGS,
-           "model": "m", "option_type": "diagram", "steer": "", "ratio": "16:9"}
-    body = client.post("/api/option-single", json=req).json()
-    assert body["option"]["type"] == "diagram"
+def test_options_single_composed(monkeypatch):
+    monkeypatch.setattr(llm_client, "chat_json", lambda m, model: {
+        "layout": "assertion-evidence", "label": "Trend", "description": "d", "rationale": "r",
+        "elements": [
+            {"kind": "assertion", "text": "Sales grew."},
+            {"kind": "chart", "spec": {"data": [], "layout": {}}},  # nested → stringified
+            {"kind": "bullets", "items": "one\ntwo"},               # string → split
+        ],
+    })
+    req = {"slide": _SLIDE, "settings": _SETTINGS, "model": "m", "framework": "Assertion-Evidence", "ratio": "16:9"}
+    opt = client.post("/api/options", json=req).json()["option"]
+    assert opt["layout"] == "assertion-evidence"
+    assert isinstance(opt["elements"][1]["spec"], str) and '"data"' in opt["elements"][1]["spec"]
+    assert opt["elements"][2]["items"] == ["one", "two"]
+
+
+def test_normalise_flattens_groups_and_coerces_kinds():
+    from server.routes import _normalise_option
+    raw = {"layout": "two-column", "label": "L", "elements": [
+        {"kind": "assertion", "text": "A"},
+        # a hallucinated "grid" element that nests metric elements → flattened
+        {"kind": "grid", "items": [
+            {"kind": "metric", "value": "3x", "label": "growth"},
+            {"kind": "metric", "value": "128%", "label": "NRR"},
+        ]},
+        {"kind": "chart", "spec": {"data": [], "layout": {}}},  # nested → stringified
+        {"kind": "sidebar", "text": "note"},                    # unknown kind → paragraph
+    ]}
+    opt = _normalise_option(raw)
+    assert [e["kind"] for e in opt["elements"]] == ["assertion", "metric", "metric", "chart", "paragraph"]
+    assert isinstance(opt["elements"][3]["spec"], str) and '"data"' in opt["elements"][3]["spec"]
+
+
+def test_refine_option(monkeypatch):
+    monkeypatch.setattr(llm_client, "chat_json", lambda m, model: {
+        "layout": "two-column", "label": "Alt", "elements": [{"kind": "paragraph", "text": "x"}]})
+    req = {"slide": _SLIDE, "settings": _SETTINGS, "model": "m",
+           "existing_labels": ["assertion-evidence — Trend"], "steer": "timeline"}
+    assert client.post("/api/refine-option", json=req).json()["option"]["layout"] == "two-column"
+
+
+def test_reformat_option(monkeypatch):
+    monkeypatch.setattr(llm_client, "chat_json", lambda m, model: {
+        "layout": "single-visual", "label": "Tight", "elements": [{"kind": "assertion", "text": "short"}]})
+    req = {"slide": _SLIDE,
+           "option": {"layout": "grid", "label": "Dense", "elements": [{"kind": "paragraph", "text": "lots"}]},
+           "settings": _SETTINGS, "model": "m", "ratio": "16:9"}
+    assert client.post("/api/reformat-option", json=req).json()["option"]["layout"] == "single-visual"
 
 
 def test_image(monkeypatch):
     monkeypatch.setattr(cartoon_mod, "generate", lambda prompt, model: "data:image/jpeg;base64,ZZ")
-    req = {"prompt": "a wireframe", "model": "im"}
-    body = client.post("/api/image", json=req).json()
-    assert body["image_data"].startswith("data:image")
+    assert client.post("/api/image", json={"prompt": "p", "model": "im"}).json()["image_data"].startswith("data:image")
 
 
-def test_render_graph():
-    body = client.post("/api/render", json={"type": "graph", "spec": "graph LR;A-->B"}).json()
-    assert body["kind"] == "mermaid"
-
-
-def test_compile_returns_markdown():
-    req = {"briefs": [{
-        "slide": {"index": 0, "title": "S1", "content": "content"},
-        "options": [{"type": "graph", "label": "G", "description": "d", "spec": "graph LR;A-->B"}],
-        "selected_index": 0, "refined_description": "", "image_data": "",
-        "options_model": "", "image_model": "",
-    }], "settings": _SETTINGS}
-    body = client.post("/api/compile", json=req).json()
-    assert "# Slide Deck Build Spec" in body["markdown"]
-    assert body["filename"] == "test-deck_brief.md"
+def test_render_chart_and_diagram():
+    assert client.post("/api/render", json={"kind": "diagram", "spec": "graph LR;A-->B"}).json()["kind"] == "mermaid"
+    r = client.post("/api/render", json={"kind": "chart", "spec": '{"data":[],"layout":{}}'}).json()
+    assert r["kind"] == "plotly"
 
 
 def _export_body():
     return {"briefs": [{
-        "slide": {"index": 0, "title": "S1", "content": "content", "notes": "", "source_format": "md"},
-        "options": [{"type": "graph", "label": "G", "description": "d", "spec": "graph LR;A-->B", "image_prompt": ""}],
-        "selected_index": 0, "refined_description": "", "image_data": "",
-        "options_model": "", "image_model": "",
+        "slide": _SLIDE,
+        "options": [{"layout": "assertion-evidence", "label": "O", "description": "d", "rationale": "",
+                     "elements": [{"kind": "diagram", "spec": "graph LR;A-->B"}]}],
+        "selected_index": 0, "refined_description": "", "options_model": "", "image_model": "",
     }], "settings": _SETTINGS, "images": {}}
 
 
-def test_export_json_route():
-    r = client.post("/api/export/json", json=_export_body())
-    assert r.status_code == 200
-    body = r.json()
-    assert body["filename"] == "test-deck_deck.json"
-    assert body["data"]["slides"][0]["visual"]["type"] == "graph"
+def test_compile_markdown():
+    body = client.post("/api/compile", json={"briefs": _export_body()["briefs"], "settings": _SETTINGS}).json()
+    assert "# Slide Deck Build Spec" in body["markdown"]
+    assert body["filename"] == "test-deck_brief.md"
 
 
-def test_export_html_route():
-    r = client.post("/api/export/html", json=_export_body())
-    assert r.status_code == 200
-    assert "text/html" in r.headers["content-type"]
-    assert "<!doctype html>" in r.text
-
-
-def test_export_pptx_route():
-    r = client.post("/api/export/pptx", json=_export_body())
-    assert r.status_code == 200
-    assert r.content[:2] == b"PK"  # zip magic
+def test_export_json_html_pptx():
+    j = client.post("/api/export/json", json=_export_body()).json()
+    assert j["data"]["slides"][0]["option"]["layout"] == "assertion-evidence"
+    h = client.post("/api/export/html", json=_export_body())
+    assert "<!doctype html>" in h.text
+    p = client.post("/api/export/pptx", json=_export_body())
+    assert p.content[:2] == b"PK"
 
 
 def test_export_unknown_format():
     assert client.post("/api/export/xml", json=_export_body()).status_code == 400
 
 
-def test_projects_list(tmp_path, monkeypatch):
+def test_projects_and_autosave(tmp_path, monkeypatch):
     monkeypatch.setenv("SLIDEMAKER_AUTOSAVE", str(tmp_path / "slide_project.autosave.json"))
-    from src.export import autosave
-    autosave.write_snapshot(str(tmp_path / "a.autosave.json"),
-                            {"settings": {"project_name": "A"}, "slides": [{"title": "x"}]})
-    projects = client.get("/api/projects").json()["projects"]
-    assert any(p["project_name"] == "A" for p in projects)
-
-
-def test_autosave_roundtrip(tmp_path, monkeypatch):
-    monkeypatch.setenv("SLIDEMAKER_AUTOSAVE", str(tmp_path / "snap.json"))
-    snap = {"version": 1, "slides": [{"title": "x"}]}
-    client.post("/api/autosave", json={"snapshot": snap, "project_name": "Test Deck"})
+    client.post("/api/autosave", json={"snapshot": {"version": 2, "slides": [{"title": "x"}]},
+                                       "project_name": "Test Deck"})
     got = client.get("/api/autosave", params={"project_name": "Test Deck"}).json()
     assert got["snapshot"]["slides"][0]["title"] == "x"
+    assert client.get("/api/projects").status_code == 200

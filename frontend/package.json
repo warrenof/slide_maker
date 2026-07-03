@@ -21,6 +21,7 @@
     "marked": "^15.0.6",
     "mermaid": "^11.4.1",
     "pinia": "^2.3.0",
+    "plotly.js-dist-min": "^3.6.0",
     "primeicons": "^7.0.0",
     "primevue": "^4.2.5",
     "sortablejs": "^1.15.7",

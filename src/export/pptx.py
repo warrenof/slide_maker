@@ -47,42 +47,33 @@ def compile_pptx(
         opt = brief.selected_option
         slide = prs.slides.add_slide(blank)
 
-        # Title band.
-        title_box = slide.shapes.add_textbox(Inches(0.5), Inches(0.3), sw - Inches(1.0), Inches(0.9))
-        tf = title_box.text_frame
-        tf.word_wrap = True
-        tf.text = s.title or f"Slide {s.index + 1}"
-        tf.paragraphs[0].runs[0].font.size = Pt(28)
-        tf.paragraphs[0].runs[0].font.bold = True
-
-        # Left column: content / refined description.
-        body_top = Inches(1.4)
-        body_h = sh - body_top - Inches(0.5)
-        content_box = slide.shapes.add_textbox(Inches(0.5), body_top, sw * 0.42 - Inches(0.5), body_h)
-        cf = content_box.text_frame
-        cf.word_wrap = True
-        cf.text = s.content or ""
-        for p in cf.paragraphs:
-            for r in p.runs:
-                r.font.size = Pt(14)
-
-        # Right column: the chosen visual (rendered PNG), or a caption fallback.
-        img_uri = images.get(s.index) or (brief.image_data if opt and opt.type.lower() == "cartoon" else "")
-        data = _decode_data_uri(img_uri)
+        # The rasterised composed slide (whole SlideCanvas) fills the slide.
+        data = _decode_data_uri(images.get(s.index, ""))
         if data:
             try:
-                left = sw * 0.46
-                slide.shapes.add_picture(io.BytesIO(data), left, body_top,
-                                         width=sw * 0.5)
+                slide.shapes.add_picture(io.BytesIO(data), 0, 0, width=sw, height=sh)
             except Exception:  # noqa: BLE001 — a bad image never aborts the deck
-                pass
-        elif opt:
-            cap = slide.shapes.add_textbox(sw * 0.46, body_top, sw * 0.5, Inches(1.0))
-            cap.text_frame.word_wrap = True
-            cap.text_frame.text = f"[{opt.type}] {opt.label}: {brief.refined_description or opt.description}"
+                data = None
 
-        # Speaker notes.
-        note_bits = [b for b in [s.notes, (opt.image_prompt if opt and opt.type.lower() == "cartoon" else "")] if b]
+        if not data:
+            # Text fallback when no rendered image was provided.
+            title_box = slide.shapes.add_textbox(Inches(0.5), Inches(0.3), sw - Inches(1.0), Inches(0.9))
+            tf = title_box.text_frame
+            tf.word_wrap = True
+            tf.text = s.title or f"Slide {s.index + 1}"
+            tf.paragraphs[0].runs[0].font.size = Pt(28)
+            tf.paragraphs[0].runs[0].font.bold = True
+
+            body_box = slide.shapes.add_textbox(Inches(0.5), Inches(1.4), sw - Inches(1.0), sh - Inches(2.0))
+            bf = body_box.text_frame
+            bf.word_wrap = True
+            bf.text = s.assertion or s.content or ""
+            for kp in s.key_points:
+                p = bf.add_paragraph()
+                p.text = f"• {kp}"
+
+        # Speaker notes: original notes + the deck's own text so nothing is lost.
+        note_bits = [b for b in [s.notes, s.assertion, s.content] if b]
         if note_bits:
             slide.notes_slide.notes_text_frame.text = "\n\n".join(note_bits)
 

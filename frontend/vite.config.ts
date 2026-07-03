@@ -20,9 +20,9 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks: {
-          // Keep the heavy, lazily-loaded diagram libs out of the main chunk.
+          // Keep the heavy, lazily-loaded render libs out of the main chunk.
           mermaid: ['mermaid'],
-          vega: ['vega', 'vega-lite', 'vega-embed'],
+          plotly: ['plotly.js-dist-min'],
         },
       },
     },

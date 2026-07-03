@@ -130,70 +130,76 @@ def rewrite(req: schemas.RewriteRequest) -> dict:
     return {"slides": raw.get("slides", []), "usage": _usage()}
 
 
-# ── Phase 2 — review + split ────────────────────────────────────────────────
+# ── Phase 2 — IA structuring ────────────────────────────────────────────────
 
-@router.post("/review")
-def review(req: schemas.ReviewRequest) -> dict:
+@router.post("/structure")
+def structure(req: schemas.StructureRequest) -> dict:
     slides = [s.to_slide() for s in req.slides]
     s = req.settings
     try:
-        msgs = llm_prompts.review_messages(slides, s.context, s.target, s.content_mode, s.format_mode)
+        msgs = llm_prompts.structure_messages(
+            slides, req.framework, s.context, s.target, s.content_mode, s.format_mode)
         raw = llm_client.chat_json(msgs, req.model)
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=502, detail=f"{type(exc).__name__}: {exc}")
-    return {
-        "overall_feedback": raw.get("overall_feedback", ""),
-        "audience_fit_score": raw.get("audience_fit_score"),
-        "per_slide": raw.get("per_slide", []),
-        "usage": _usage(),
-    }
+    out = []
+    for i, sl in enumerate(raw.get("slides", []) or []):
+        out.append({
+            "index": i,
+            "title": sl.get("title", ""),
+            "assertion": sl.get("assertion", ""),
+            "key_points": sl.get("key_points", []) or [],
+            "content": sl.get("content", ""),
+            "notes": "", "source_format": "structured",
+        })
+    return {"slides": out, "usage": _usage()}
 
 
-@router.post("/split-slide")
-def split_slide(req: schemas.SplitSlideRequest) -> dict:
-    slide = req.slide.to_slide()
-    s = req.settings
-    try:
-        msgs = llm_prompts.split_slide_messages(slide, s.context, s.target, s.content_mode, s.format_mode)
-        raw = llm_client.chat_json(msgs, req.model)
-    except Exception as exc:  # noqa: BLE001
-        raise HTTPException(status_code=502, detail=f"{type(exc).__name__}: {exc}")
-    return {"slides": (raw.get("slides") or [])[:2], "usage": _usage()}
-
-
-# ── Phase 3 — options / image / render ──────────────────────────────────────
+# ── Phase 3 — composed options / image / render ─────────────────────────────
 
 @router.post("/options")
-def options(req: schemas.OptionsRequest) -> dict:
+def options(req: schemas.OptionRequest) -> dict:
     slide = req.slide.to_slide()
     s = req.settings
     try:
-        msgs = llm_prompts.options_messages(
+        msgs = llm_prompts.slide_option_messages(
             slide, s.context, s.target, s.content_mode, s.format_mode,
-            steer=req.steer, ratio=req.ratio,
+            framework=req.framework, ratio=req.ratio,
         )
         raw = llm_client.chat_json(msgs, req.model)
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=502, detail=f"{type(exc).__name__}: {exc}")
-    return {"options": _normalise_options(raw.get("options", [])), "usage": _usage()}
+    return {"option": _normalise_option(raw), "usage": _usage()}
 
 
-@router.post("/option-single")
-def option_single(req: schemas.OptionSingleRequest) -> dict:
+@router.post("/refine-option")
+def refine_option(req: schemas.RefineRequest) -> dict:
     slide = req.slide.to_slide()
     s = req.settings
     try:
-        msgs = llm_prompts.option_messages_single(
-            slide, s.context, s.target, s.content_mode, s.format_mode,
-            req.option_type, steer=req.steer, ratio=req.ratio,
+        msgs = llm_prompts.refine_option_messages(
+            slide, req.existing_labels, s.context, s.target, s.content_mode, s.format_mode,
+            steer=req.steer, framework=req.framework, ratio=req.ratio,
         )
         raw = llm_client.chat_json(msgs, req.model)
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=502, detail=f"{type(exc).__name__}: {exc}")
-    opts = _normalise_options(raw.get("options", []))
-    if not opts:
-        raise HTTPException(status_code=502, detail="Model returned no option.")
-    return {"option": opts[0], "usage": _usage()}
+    return {"option": _normalise_option(raw), "usage": _usage()}
+
+
+@router.post("/reformat-option")
+def reformat_option(req: schemas.ReformatRequest) -> dict:
+    import json
+    slide = req.slide.to_slide()
+    s = req.settings
+    option_json = json.dumps(req.option.model_dump())
+    try:
+        msgs = llm_prompts.reformat_option_messages(
+            slide, option_json, s.context, s.target, s.content_mode, s.format_mode, ratio=req.ratio)
+        raw = llm_client.chat_json(msgs, req.model)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=f"{type(exc).__name__}: {exc}")
+    return {"option": _normalise_option(raw), "usage": _usage()}
 
 
 @router.post("/image")
@@ -208,8 +214,7 @@ def image(req: schemas.ImageRequest) -> dict:
 @router.post("/render")
 def render(req: schemas.RenderRequest) -> dict:
     return diagram_web.render_payload(
-        req.type, spec=req.spec, image_prompt=req.image_prompt,
-        image_data=req.image_data, ratio=req.ratio,
+        req.kind, spec=req.spec, image_data=req.image_data, ratio=req.ratio,
     )
 
 
@@ -280,24 +285,76 @@ def projects() -> dict:
 
 # ── helpers ─────────────────────────────────────────────────────────────────
 
-def _normalise_options(opts_raw: list) -> list[dict]:
-    """Coerce raw LLM option dicts into the DiagramOption wire shape.
+def _flatten_elements(raw_elements) -> list:
+    """Flatten any element that is actually a GROUP of nested elements.
 
-    Chart specs arrive as nested JSON objects (per the prompt) — stringify them
-    so `spec` is always a string, matching how the Marimo app's opts_from_raw
-    behaves. Only the first 3 are kept.
+    Models sometimes emit e.g. a "grid" element whose `items` are nested metric
+    objects (mixing the layout vocabulary with element kinds). Recursively hoist
+    those nested elements to the top level so they render individually.
+    """
+    out = []
+    for e in (raw_elements or []):
+        if not isinstance(e, dict):
+            continue
+        items = e.get("items") or []
+        if isinstance(items, list) and items and all(isinstance(x, dict) and "kind" in x for x in items):
+            out.extend(_flatten_elements(items))
+        else:
+            out.append(e)
+    return out
+
+
+def _coerce_kind(e: dict, items: list) -> str:
+    """Map an element to a valid kind, salvaging invalid/hallucinated kinds."""
+    from src.models import ELEMENT_KINDS
+    kind = (e.get("kind") or "paragraph").lower()
+    if kind in ELEMENT_KINDS:
+        return kind
+    if e.get("value"):
+        return "metric"
+    if e.get("image_prompt") or e.get("image_data"):
+        return "image"
+    if items:
+        return "bullets"
+    if e.get("attribution"):
+        return "quote"
+    return "paragraph"
+
+
+def _normalise_option(raw: dict) -> dict:
+    """Coerce a raw LLM option into the SlideOption wire shape.
+
+    Chart specs arrive as nested Plotly JSON (stringify them); bullet items that
+    come back as a string are split; nested element groups are flattened; and any
+    invalid element kind is salvaged to the closest valid one.
     """
     import json
-    out: list[dict] = []
-    for o in (opts_raw or [])[:3]:
-        spec = o.get("spec", "")
+    raw = raw or {}
+    elements = []
+    for e in _flatten_elements(raw.get("elements", [])):
+        spec = e.get("spec", "")
         if isinstance(spec, (dict, list)):
             spec = json.dumps(spec)
-        out.append({
-            "type": o.get("type", "graph"),
-            "label": o.get("label", ""),
-            "description": o.get("description", ""),
+        items = e.get("items", []) or []
+        if isinstance(items, str):
+            items = [ln for ln in items.splitlines() if ln.strip()]
+        items = [x if isinstance(x, str) else (x.get("text") or x.get("label") or str(x))
+                 for x in items]
+        elements.append({
+            "kind": _coerce_kind(e, items),
+            "text": e.get("text", "") or "",
+            "items": items,
+            "value": e.get("value", "") or "",
+            "label": e.get("label", "") or "",
+            "attribution": e.get("attribution", "") or "",
             "spec": spec if isinstance(spec, str) else str(spec),
-            "image_prompt": o.get("image_prompt", ""),
+            "image_prompt": e.get("image_prompt", "") or "",
+            "image_data": "",
         })
-    return out
+    return {
+        "layout": raw.get("layout", "single-visual"),
+        "label": raw.get("label", ""),
+        "description": raw.get("description", ""),
+        "rationale": raw.get("rationale", ""),
+        "elements": elements,
+    }

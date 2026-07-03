@@ -3,15 +3,11 @@ from typing import Any, Optional
 
 from pydantic import BaseModel, Field
 
-from src.models import (
-    Slide, DiagramOption, SlideBrief,
-    slide_from_dict, brief_from_dict,
-)
+from src.models import Slide, SlideOption, SlideBrief, slide_from_dict, brief_from_dict
 
-# Pydantic mirrors of the src dataclasses. Kept deliberately thin — the pure
-# library (src/models.py) stays the source of truth, and these convert to/from
-# it via the existing *_from_dict helpers so serialization rules live in one
-# place.
+# Pydantic mirrors of the src dataclasses. Kept thin — the pure library
+# (src/models.py) stays the source of truth, and these convert via the existing
+# *_from_dict helpers so serialization rules live in one place.
 
 
 class SlideModel(BaseModel):
@@ -20,25 +16,42 @@ class SlideModel(BaseModel):
     content: str = ""
     notes: str = ""
     source_format: str = ""
+    assertion: str = ""
+    key_points: list[str] = Field(default_factory=list)
 
     def to_slide(self) -> Slide:
         return slide_from_dict(self.model_dump())
 
 
-class DiagramOptionModel(BaseModel):
-    type: str = "graph"
+class SlideElementModel(BaseModel):
+    kind: str = "paragraph"
+    text: str = ""
+    items: list[str] = Field(default_factory=list)
+    value: str = ""
     label: str = ""
-    description: str = ""
+    attribution: str = ""
     spec: str = ""
     image_prompt: str = ""
+    image_data: str = ""
+
+
+class SlideOptionModel(BaseModel):
+    layout: str = "single-visual"
+    label: str = ""
+    description: str = ""
+    rationale: str = ""
+    elements: list[SlideElementModel] = Field(default_factory=list)
+
+    def to_option(self) -> SlideOption:
+        from src.models import option_from_dict
+        return option_from_dict(self.model_dump())
 
 
 class SlideBriefModel(BaseModel):
     slide: SlideModel
-    options: list[DiagramOptionModel] = Field(default_factory=list)
+    options: list[SlideOptionModel] = Field(default_factory=list)
     selected_index: Optional[int] = None
     refined_description: str = ""
-    image_data: str = ""
     options_model: str = ""
     image_model: str = ""
 
@@ -47,7 +60,6 @@ class SlideBriefModel(BaseModel):
 
 
 class Settings(BaseModel):
-    """The applied Phase-0 settings the pipeline consumes."""
     project_name: str = ""
     context: str = "General presentation"
     target: str = "generalists"
@@ -64,35 +76,39 @@ class Settings(BaseModel):
 class RewriteRequest(BaseModel):
     slides: list[SlideModel]
     settings: Settings
-    model: str  # review_model
+    model: str
 
 
-class ReviewRequest(BaseModel):
+class StructureRequest(BaseModel):
     slides: list[SlideModel]
     settings: Settings
+    framework: str
     model: str
 
 
-class SplitSlideRequest(BaseModel):
+class OptionRequest(BaseModel):
     slide: SlideModel
     settings: Settings
     model: str
-
-
-class OptionsRequest(BaseModel):
-    slide: SlideModel
-    settings: Settings
-    model: str
-    steer: str = ""
+    framework: str = ""
     ratio: str = "16:9"
 
 
-class OptionSingleRequest(BaseModel):
+class RefineRequest(BaseModel):
     slide: SlideModel
     settings: Settings
     model: str
-    option_type: str
+    existing_labels: list[str] = Field(default_factory=list)
     steer: str = ""
+    framework: str = ""
+    ratio: str = "16:9"
+
+
+class ReformatRequest(BaseModel):
+    slide: SlideModel
+    option: SlideOptionModel
+    settings: Settings
+    model: str
     ratio: str = "16:9"
 
 
@@ -102,9 +118,8 @@ class ImageRequest(BaseModel):
 
 
 class RenderRequest(BaseModel):
-    type: str
+    kind: str
     spec: str = ""
-    image_prompt: str = ""
     image_data: str = ""
     ratio: str = "16:9"
 
@@ -117,7 +132,6 @@ class CompileRequest(BaseModel):
 class ExportRequest(BaseModel):
     briefs: list[SlideBriefModel]
     settings: Settings
-    # slide index (as string over JSON) → rendered PNG data URI (browser-rasterised)
     images: dict[str, str] = Field(default_factory=dict)
 
 

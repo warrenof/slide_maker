@@ -2,6 +2,42 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+# ── Composed-slide domain model ─────────────────────────────────────────────
+# A slide option is no longer a single visual — it is a LAYOUT populated with a
+# list of typed ELEMENTS (an assertion, bullets, a chart, a diagram, an image…),
+# arranged to fit a fixed slide canvas. This mirrors how real slides are built
+# and lets us reason about information architecture and canvas fit.
+
+ELEMENT_KINDS = [
+    "assertion",  # the slide's single headline claim
+    "paragraph",  # a prose block
+    "bullets",    # a list of short points
+    "metric",     # a big number + label (value/label)
+    "quote",      # a pull-quote + attribution
+    "chart",      # Plotly figure JSON (spec)
+    "diagram",    # Mermaid source (spec)
+    "image",      # generated greyscale image (image_prompt → image_data)
+]
+
+# Layout template ids (see src/layout/templates.py for zone definitions).
+LAYOUTS = [
+    "assertion-evidence", "two-column", "comparison",
+    "single-visual", "big-number", "timeline", "grid",
+]
+
+
+@dataclass
+class SlideElement:
+    kind: str                                   # one of ELEMENT_KINDS
+    text: str = ""                              # assertion / paragraph / quote body
+    items: list[str] = field(default_factory=list)  # bullets
+    value: str = ""                             # metric value ("42%", "3.1x")
+    label: str = ""                             # metric label / element caption
+    attribution: str = ""                       # quote attribution
+    spec: str = ""                              # chart: Plotly JSON; diagram: Mermaid
+    image_prompt: str = ""                      # image element prompt
+    image_data: str = ""                        # image element rendered data URI
+
 
 @dataclass
 class Slide:
@@ -10,64 +46,101 @@ class Slide:
     content: str
     notes: str = ""
     source_format: str = ""  # pptx | html | md | txt
+    assertion: str = ""                         # set by Phase 2 IA structuring
+    key_points: list[str] = field(default_factory=list)
 
 
 @dataclass
-class DiagramOption:
-    type: str        # graph | chart | diagram | cartoon | layout | combo
-    label: str
-    description: str
-    spec: str = ""         # Mermaid / vega-lite JSON / HTML snippet
-    image_prompt: str = "" # cartoon: prompt sent to image model
-    rendered: Any = None   # cached mo.Html / altair chart object
+class SlideOption:
+    layout: str                                 # one of LAYOUTS
+    label: str = ""
+    description: str = ""
+    rationale: str = ""                          # why this layout/IA fits
+    elements: list[SlideElement] = field(default_factory=list)
 
 
 @dataclass
 class SlideBrief:
     slide: Slide
-    options: list[DiagramOption] = field(default_factory=list)
+    options: list[SlideOption] = field(default_factory=list)
     selected_index: int | None = None
     refined_description: str = ""
-    image_data: str = ""   # base64 PNG or URL for cartoon renders
     options_model: str = ""  # per-slide override; "" = use the configured default
     image_model: str = ""    # per-slide override; "" = use the configured default
 
     @property
-    def selected_option(self) -> DiagramOption | None:
+    def selected_option(self) -> SlideOption | None:
         if self.selected_index is not None and self.options:
-            return self.options[self.selected_index]
+            if 0 <= self.selected_index < len(self.options):
+                return self.options[self.selected_index]
         return None
 
 
-def format_option_label(option: DiagramOption) -> str:
-    """Canonical display label for a DiagramOption — used in radios and lookups."""
-    return f"{option.type.title()} — {option.label}"
+def format_option_label(option: SlideOption) -> str:
+    """Canonical display label for an option — used in tabs and lookups."""
+    return f"{option.layout} — {option.label}" if option.label else option.layout
+
+
+def element_spec(el: SlideElement) -> str:
+    """Primary editable spec/text for an element (for spec editors)."""
+    if el.kind == "chart" or el.kind == "diagram":
+        return el.spec
+    if el.kind == "image":
+        return el.image_prompt
+    if el.kind == "bullets":
+        return "\n".join(el.items)
+    if el.kind == "metric":
+        return el.value
+    return el.text
 
 
 # ── JSON serialization (save / load project) ───────────────────────────────
-# Explicit (not dataclasses.asdict) so we can omit the non-serializable
-# `rendered` cache and stay tolerant of missing keys on load.
+
+def element_to_dict(e: SlideElement) -> dict:
+    return {
+        "kind": e.kind, "text": e.text, "items": list(e.items),
+        "value": e.value, "label": e.label, "attribution": e.attribution,
+        "spec": e.spec, "image_prompt": e.image_prompt, "image_data": e.image_data,
+    }
+
+
+def element_from_dict(d: dict) -> SlideElement:
+    return SlideElement(
+        kind=d.get("kind", "paragraph"), text=d.get("text", ""),
+        items=list(d.get("items", []) or []), value=d.get("value", ""),
+        label=d.get("label", ""), attribution=d.get("attribution", ""),
+        spec=d.get("spec", ""), image_prompt=d.get("image_prompt", ""),
+        image_data=d.get("image_data", ""),
+    )
+
 
 def slide_to_dict(s: Slide) -> dict:
     return {"index": s.index, "title": s.title, "content": s.content,
-            "notes": s.notes, "source_format": s.source_format}
+            "notes": s.notes, "source_format": s.source_format,
+            "assertion": s.assertion, "key_points": list(s.key_points)}
 
 
 def slide_from_dict(d: dict) -> Slide:
     return Slide(index=d.get("index", 0), title=d.get("title", ""),
                  content=d.get("content", ""), notes=d.get("notes", ""),
-                 source_format=d.get("source_format", ""))
+                 source_format=d.get("source_format", ""),
+                 assertion=d.get("assertion", ""),
+                 key_points=list(d.get("key_points", []) or []))
 
 
-def option_to_dict(o: DiagramOption) -> dict:
-    return {"type": o.type, "label": o.label, "description": o.description,
-            "spec": o.spec, "image_prompt": o.image_prompt}
+def option_to_dict(o: SlideOption) -> dict:
+    return {"layout": o.layout, "label": o.label, "description": o.description,
+            "rationale": o.rationale, "elements": [element_to_dict(e) for e in o.elements]}
 
 
-def option_from_dict(d: dict) -> DiagramOption:
-    return DiagramOption(type=d.get("type", "graph"), label=d.get("label", ""),
-                         description=d.get("description", ""), spec=d.get("spec", ""),
-                         image_prompt=d.get("image_prompt", ""))
+def option_from_dict(d: dict) -> SlideOption:
+    if "elements" not in d and ("type" in d or "spec" in d):
+        return _migrate_v1_option(d)  # legacy single-visual option
+    return SlideOption(
+        layout=d.get("layout", "single-visual"), label=d.get("label", ""),
+        description=d.get("description", ""), rationale=d.get("rationale", ""),
+        elements=[element_from_dict(e) for e in d.get("elements", [])],
+    )
 
 
 def brief_to_dict(b: SlideBrief) -> dict:
@@ -75,7 +148,6 @@ def brief_to_dict(b: SlideBrief) -> dict:
             "options": [option_to_dict(o) for o in b.options],
             "selected_index": b.selected_index,
             "refined_description": b.refined_description,
-            "image_data": b.image_data,
             "options_model": b.options_model,
             "image_model": b.image_model}
 
@@ -85,13 +157,28 @@ def brief_from_dict(d: dict) -> SlideBrief:
                       options=[option_from_dict(o) for o in d.get("options", [])],
                       selected_index=d.get("selected_index"),
                       refined_description=d.get("refined_description", ""),
-                      image_data=d.get("image_data", ""),
                       options_model=d.get("options_model", ""),
                       image_model=d.get("image_model", ""))
 
 
-def get_option_spec(option: DiagramOption) -> str:
-    """Return the primary spec/prompt string for an option (Mermaid, JSON, HTML, or image prompt)."""
-    if option.type.lower() == "cartoon":
-        return option.image_prompt
-    return option.spec
+# ── v1 → v2 migration ───────────────────────────────────────────────────────
+# The old model was one visual per option (type + spec/image_prompt). Convert
+# each into a single-element composed option so old saved projects still load.
+
+_V1_KIND = {"graph": "diagram", "diagram": "diagram", "chart": "chart",
+            "cartoon": "image", "layout": "diagram", "combo": "diagram"}
+
+
+def _migrate_v1_option(d: dict) -> SlideOption:
+    old_type = (d.get("type") or "graph").lower()
+    kind = _V1_KIND.get(old_type, "diagram")
+    el = SlideElement(
+        kind=kind,
+        spec="" if kind == "image" else d.get("spec", ""),
+        image_prompt=d.get("image_prompt", "") if kind == "image" else "",
+        image_data=d.get("image_data", "") if kind == "image" else "",
+    )
+    return SlideOption(
+        layout="single-visual", label=d.get("label", old_type.title()),
+        description=d.get("description", ""), elements=[el],
+    )

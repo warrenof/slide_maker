@@ -28,17 +28,17 @@ def compile_html(
     for brief in briefs:
         s = brief.slide
         opt = brief.selected_option
-        img = images.get(s.index) or (brief.image_data if opt and opt.type.lower() == "cartoon" else "")
-        visual = f'<img class="visual" src="{img}" alt="{_esc(s.title)}" />' if img else \
-            '<div class="visual placeholder">No visual selected</div>'
-        desc = _esc((brief.refined_description or (opt.description if opt else "")) or "")
+        # The image is the whole composed slide, rasterised in the browser.
+        img = images.get(s.index, "")
+        if img:
+            body = f'<img class="slide-img" src="{img}" alt="{_esc(s.title)}" />'
+        else:
+            desc = _esc((brief.refined_description or (opt.description if opt else "")) or "")
+            body = (f'<div class="content">{_esc(s.assertion or s.content).replace(chr(10), "<br>")}</div>'
+                    f'{f"<p class=caption>{desc}</p>" if desc else ""}')
         sections.append(f"""
     <section class="slide">
-      <h2>{_esc(s.title)}</h2>
-      <div class="body">
-        <div class="content">{_esc(s.content).replace(chr(10), '<br>')}</div>
-        <div class="visual-wrap">{visual}{f'<p class="caption">{desc}</p>' if desc else ''}</div>
-      </div>
+      {body if img else f'<h2>{_esc(s.title)}</h2><div class="body">{body}</div>'}
     </section>""")
 
     return f"""<!doctype html>
@@ -56,6 +56,8 @@ def compile_html(
     display: flex; flex-direction: column; overflow: hidden;
   }}
   .slide h2 {{ margin: 0 0 0.75rem; }}
+  .slide-img {{ width: 100%; height: 100%; object-fit: contain; }}
+  .slide:has(.slide-img) {{ padding: 0; }}
   .body {{ display: flex; gap: 1.5rem; flex: 1; min-height: 0; }}
   .content {{ flex: 1; overflow: auto; line-height: 1.5; }}
   .visual-wrap {{ flex: 1.2; display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; }}

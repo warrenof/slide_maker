@@ -1,4 +1,24 @@
-// Wire types mirroring the Python dataclasses in src/models.py.
+// Wire types mirroring the composed-slide model in src/models.py.
+
+export interface SlideElement {
+  kind: string // assertion | paragraph | bullets | metric | quote | chart | diagram | image
+  text?: string
+  items?: string[]
+  value?: string
+  label?: string
+  attribution?: string
+  spec?: string
+  image_prompt?: string
+  image_data?: string
+}
+
+export interface SlideOption {
+  layout: string
+  label: string
+  description: string
+  rationale: string
+  elements: SlideElement[]
+}
 
 export interface Slide {
   index: number
@@ -6,22 +26,15 @@ export interface Slide {
   content: string
   notes: string
   source_format: string
-}
-
-export interface DiagramOption {
-  type: string // graph | chart | diagram | cartoon | layout | combo
-  label: string
-  description: string
-  spec: string
-  image_prompt: string
+  assertion: string
+  key_points: string[]
 }
 
 export interface SlideBrief {
   slide: Slide
-  options: DiagramOption[]
+  options: SlideOption[]
   selected_index: number | null
   refined_description: string
-  image_data: string
   options_model: string
   image_model: string
 }
@@ -38,18 +51,12 @@ export interface Settings {
   image_model: string
 }
 
-export interface ReviewItem {
+export interface StructuredSlide {
   index: number
-  issue: string
-  suggestion: string
-  priority: string // high | medium | low
-  split?: boolean
-}
-
-export interface Review {
-  overall_feedback: string
-  audience_fit_score: number | null
-  per_slide: ReviewItem[]
+  title: string
+  assertion: string
+  key_points: string[]
+  content: string
 }
 
 export interface Usage {
@@ -61,17 +68,34 @@ export interface Usage {
 }
 
 export interface RenderPayload {
-  kind: 'mermaid' | 'vega' | 'html' | 'image' | 'empty' | 'error'
+  kind: 'plotly' | 'mermaid' | 'image' | 'empty' | 'error'
   payload: any
 }
 
-export const OPTION_TYPES = ['graph', 'chart', 'diagram', 'cartoon', 'layout', 'combo']
+export const ELEMENT_KINDS = [
+  'assertion', 'paragraph', 'bullets', 'metric', 'quote', 'chart', 'diagram', 'image',
+]
 
-export function optionLabel(o: DiagramOption): string {
-  const t = o.type ? o.type[0].toUpperCase() + o.type.slice(1) : ''
-  return `${t} — ${o.label}`
+export const VISUAL_KINDS = ['chart', 'diagram', 'image']
+
+export const LAYOUTS = [
+  'assertion-evidence', 'two-column', 'comparison',
+  'single-visual', 'big-number', 'timeline', 'grid',
+]
+
+export const FRAMEWORKS = ['Minto Pyramid', 'Assertion-Evidence', 'Progressive Disclosure']
+
+export function optionLabel(o: SlideOption): string {
+  return o.label ? `${o.layout} — ${o.label}` : o.layout
 }
 
 export function emptySlide(partial: Partial<Slide> = {}): Slide {
-  return { index: 0, title: '', content: '', notes: '', source_format: '', ...partial }
+  return {
+    index: 0, title: '', content: '', notes: '', source_format: '',
+    assertion: '', key_points: [], ...partial,
+  }
+}
+
+export function emptyElement(kind = 'paragraph'): SlideElement {
+  return { kind, text: '', items: [], value: '', label: '', attribution: '', spec: '', image_prompt: '', image_data: '' }
 }

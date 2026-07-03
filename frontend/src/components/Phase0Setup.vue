@@ -8,6 +8,7 @@ import Button from 'primevue/button'
 import Message from 'primevue/message'
 import Fieldset from 'primevue/fieldset'
 
+defineProps<{ embedded?: boolean }>()
 const deck = useDeck()
 
 const audiences = ['experts', 'generalists', 'laypeople', 'children (ELI5)']
@@ -28,7 +29,7 @@ function clearAll() {
 
 <template>
   <section class="phase">
-    <div class="phase-title">Phase 0 — Setup</div>
+    <div v-if="!embedded" class="phase-title">Setup</div>
 
     <Message v-if="deck.keyPresent" severity="success" :closable="false">
       OPENROUTER_API_KEY detected.

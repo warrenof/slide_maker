@@ -39,3 +39,8 @@ __marimo__/
 
 # Slide Maker autosave snapshots (runtime artifacts)
 *.autosave.json
+
+# TypeScript build artifacts
+frontend/*.tsbuildinfo
+frontend/vite.config.js
+frontend/vite.config.d.ts

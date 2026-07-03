@@ -190,3 +190,45 @@ def themed_vega(spec: dict, ratio: str = "16:9") -> dict:
         merged.setdefault("width", _w)
         merged.setdefault("height", _h)
     return merged
+
+
+# ── Plotly charts (primary chart element renderer) ──────────────────────────
+
+def _plotly_axis() -> dict:
+    return {
+        "gridcolor": FILL, "linecolor": LINE, "zerolinecolor": LINE,
+        "tickfont": {"family": BODY_FONT, "color": INK},
+        "titlefont": {"family": HEADING_FONT, "color": INK},
+    }
+
+
+def themed_plotly(fig: dict, ratio: str = "16:9") -> dict:
+    """Force a Plotly figure into the greyscale wireframe look, sized to `ratio`.
+
+    Style keys (backgrounds, fonts, greyscale colourway, axis colours, size) are
+    overwritten so any colour the model emitted is neutralised, while the figure's
+    data traces and semantic layout (titles, barmode, axis titles) are preserved.
+    """
+    fig = dict(fig or {})
+    layout = dict(fig.get("layout", {}) or {})
+    layout.update({
+        "paper_bgcolor": PAPER,
+        "plot_bgcolor": PAPER,
+        "font": {"family": BODY_FONT, "color": INK},
+        "colorway": CATEGORY_GREYS,
+        "width": chart_size(ratio)[0],
+        "height": chart_size(ratio)[1],
+        "margin": {"l": 55, "r": 20, "t": 40, "b": 45},
+    })
+    # Merge axis styling into any existing axis definitions.
+    for _ax in ("xaxis", "yaxis"):
+        layout[_ax] = {**(layout.get(_ax) or {}), **_plotly_axis()}
+    if isinstance(layout.get("title"), str):
+        layout["title"] = {"text": layout["title"]}
+    layout.setdefault("title", {})
+    if isinstance(layout["title"], dict):
+        layout["title"]["font"] = {"family": HEADING_FONT, "color": INK}
+    layout["legend"] = {**(layout.get("legend") or {}),
+                        "font": {"family": BODY_FONT, "color": INK}}
+    fig["layout"] = layout
+    return fig
